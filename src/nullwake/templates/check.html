@@ -8,6 +8,7 @@
 <div class="actions">
   <form method="post" action="/checks/{{ monitor.id }}/run"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button class="secondary">Run now</button></form>
   {% if can_accept %}<form method="post" action="/checks/{{ monitor.id }}/accept-schema"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button>Accept new schema</button></form>{% endif %}
+  {% if can_accept_counts %}<form method="post" action="/checks/{{ monitor.id }}/accept-counts"><input type="hidden" name="csrf" value="{{ user.csrf }}"><button>Accept current counts</button></form>{% endif %}
 </div>{% endif %}
 </div>
 {% if incident %}<p class="alert">Active incident <a href="/incidents/{{ incident.id }}">#{{ incident.id }}</a>, opened {{ incident.opened_at|ago }}.</p>{% endif %}

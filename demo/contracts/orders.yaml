@@ -23,6 +23,9 @@ spec:
   uniqueKey: [order_id]
   freshness: {column: loaded_at, maxAgeMinutes: 20, severity: critical}
   volume: {column: created_at, windowHours: 1, lookbackWindows: 12, tolerancePct: 35, minRows: 10}
+  # Remembers how many orders each past hour held and alerts if one changes later (a backfill or delete that
+  # rewrites history). Current loads can look perfectly healthy while yesterday's revenue quietly changes.
+  history: {column: created_at, hours: 48, settleHours: 2, severity: critical}
   checks:
     - name: no_negative_amounts
       description: Refunds are modelled as status = 'refunded', never as negative amounts.

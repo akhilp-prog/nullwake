@@ -1,8 +1,8 @@
 """Simulated retail warehouse for the Nullwake demo.
 
 Loads orders and payments continuously into Postgres and injects realistic failures
-(stalled loader, schema change, duplicate load, NULL burst, volume drop, bad amounts) on a
-schedule, then heals them. All data is synthetic.
+(stalled loader, schema change, duplicate load, NULL burst, volume drop, bad amounts, a silent
+backfill that rewrites a past hour) on a schedule, then heals them. All data is synthetic.
 
     python demo/simulator.py init         # create schema, read-only role, 14 days of history
     python demo/simulator.py run          # load every minute and cycle failure scenarios
@@ -24,7 +24,8 @@ import psycopg
 from psycopg import sql
 
 ORDERS_PER_HOUR = 80
-SCENARIOS = ("stalled_loader", "schema_change", "duplicate_load", "null_burst", "volume_drop", "negative_amounts")
+SCENARIOS = ("stalled_loader", "schema_change", "duplicate_load", "null_burst", "volume_drop", "negative_amounts",
+             "silent_backfill")
 HEALTHY_MINUTES = 40
 # How long each failure lasts before the simulated on-call engineer fixes it. Freshness and volume
 # need longer windows to cross their thresholds.
@@ -132,6 +133,20 @@ def set_scenario(conn, name: str) -> None:
         conn.execute("ALTER TABLE analytics.stg_payments RENAME COLUMN amount_eur TO amount")
     if name == "schema_change" and not _renamed(conn):
         conn.execute("ALTER TABLE analytics.stg_payments RENAME COLUMN amount TO amount_eur")
+    if name == "silent_backfill":
+        # A re-run backfill quietly drops 30% of the orders created 6 hours ago. Current loads look normal, so only a
+        # check that remembers what that hour held notices. The rows are parked outside the reader's view.
+        conn.execute("CREATE SCHEMA IF NOT EXISTS sim_internal; "
+                     "CREATE TABLE IF NOT EXISTS sim_internal.holdback (LIKE analytics.fct_orders)")
+        conn.execute("""WITH hour AS (SELECT date_trunc('hour', now()) - interval '6 hours' AS h),
+                        moved AS (DELETE FROM analytics.fct_orders o USING hour
+                                  WHERE o.created_at >= hour.h AND o.created_at < hour.h + interval '1 hour'
+                                    AND o.order_id % 10 < 3 RETURNING o.*)
+                        INSERT INTO sim_internal.holdback SELECT * FROM moved""")
+    if current == "silent_backfill" and name != "silent_backfill":
+        # The on-call engineer re-runs the backfill correctly: the hour gets its rows back.
+        conn.execute("INSERT INTO analytics.fct_orders SELECT * FROM sim_internal.holdback; "
+                     "TRUNCATE sim_internal.holdback")
     if name == "healthy":
         # Repair data damage the way an on-call engineer would after the incident.
         conn.execute("DELETE FROM analytics.fct_orders WHERE customer_id IS NULL OR amount < 0")

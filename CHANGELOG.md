@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.0 (2026-12-01)
+
+Nullwake now remembers what it has already checked.
+
+- New `history` check: `history: {column: created_at, hours: 48}`. Every run counts rows per clock hour for the last
+  `hours` hours. Once an hour has ended `settleHours` ago (default 2) its count is remembered, and the check fails if
+  that hour's count later changes: a backfill that rewrote yesterday, a delete, a replay that duplicated an hour.
+  The message names the hours, e.g. "30 Nov 03:00 UTC had 74,210 rows when it settled, now 70,002 (-5.7%)". It
+  keeps failing until the data is restored or an editor clicks "Accept current counts" on the check page (recorded
+  in the audit log). `tolerancePct` allows small changes. A single aggregate query per run; nothing but hourly
+  counts is stored, in the check's own state.
+- A failed volume check now says where the gap is: one extra aggregate query, run only on failure, splits the window
+  into slices (hours, or 10 minutes for a one-hour window) and names the shortest stretch holding at least 75% of the
+  shortfall or excess, e.g. "83% of the shortfall is between 02:10 and 03:00 UTC (20 rows; usually about 140)". An
+  even drop is reported as spread across the window. If that query cannot run, the failure is reported as before.
+- Demo: a seventh scenario, a silent backfill that removes 30% of the orders from 6 hours ago and later restores
+  them, caught by the new `orders.history` check.
+
 ## 0.8.7 (2026-12-01)
 
 - Contracts take an optional `scanWindow: {column: loaded_at, hours: 72}`. With it, the not-null and unique checks

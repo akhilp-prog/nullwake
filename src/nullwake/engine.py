@@ -303,6 +303,21 @@ def accept_schema(session: Session, monitor: Monitor, actor: str) -> bool:
     return True
 
 
+def accept_counts(session: Session, monitor: Monitor, actor: str) -> bool:
+    """History checks: adopt the latest observed hourly counts, for a change to past data that was intended (a planned
+    backfill or correction)."""
+    if monitor.kind != "history":
+        return False
+    last = session.scalar(select(CheckRun).where(CheckRun.monitor_id == monitor.id)
+                          .order_by(CheckRun.id.desc()).limit(1))
+    if not last or not last.observed.get("counts"):
+        return False
+    monitor.state = {**monitor.state, "hours": dict(last.observed["counts"])}
+    request_run(monitor)
+    audit(session, actor, "history.accept", f"check/{monitor.name}", changed_hours=last.observed.get("changedHours", 0))
+    return True
+
+
 def prune_history(session: Session, retention_days: int) -> int:
     cutoff = utcnow() - timedelta(days=retention_days)
     result = session.execute(delete(CheckRun).where(CheckRun.started_at < cutoff))

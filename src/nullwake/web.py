@@ -305,8 +305,9 @@ def check_detail(request: Request, check_id: int, db: Session = Depends(get_db),
     values = [r.value for r in reversed(runs)]
     incident = engine.active_incident(db, check_id)
     can_accept = monitor.kind == "schema" and monitor.params.get("expected") is None and monitor.last_status == "fail"
+    can_accept_counts = monitor.kind == "history" and monitor.last_status == "fail"
     return render(request, "check.html", user, monitor=monitor, runs=runs, spark=sparkline(values, 560, 60),
-                  incident=incident, can_accept=can_accept)
+                  incident=incident, can_accept=can_accept, can_accept_counts=can_accept_counts)
 
 
 @router.post("/checks/{check_id}/{action}")
@@ -325,6 +326,9 @@ def check_action(request: Request, check_id: int, action: str, csrf: str = Form(
         engine.audit(db, user.email, "check.run_now", f"check/{monitor.name}")
     elif action == "accept-schema":
         if not engine.accept_schema(db, monitor, user.email):
+            raise HTTPException(409, "nothing to accept for this check")
+    elif action == "accept-counts":
+        if not engine.accept_counts(db, monitor, user.email):
             raise HTTPException(409, "nothing to accept for this check")
     else:
         raise HTTPException(404, "unknown action")

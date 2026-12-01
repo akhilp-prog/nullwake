@@ -2,14 +2,25 @@
 from __future__ import annotations
 
 import math
-
 import statistics
+import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 from .connectors import Connector, ConnectorError
 
-KINDS = ("freshness", "volume", "schema", "not_null", "unique", "assertion")
+KINDS = ("freshness", "volume", "schema", "not_null", "unique", "assertion", "history")
+HOUR = 3600
+
+
+def _clock() -> float:
+    """Current time; tests replace it."""
+    return time.time()
+
+
+def _utc(epoch: float, fmt: str) -> str:
+    return datetime.fromtimestamp(epoch, timezone.utc).strftime(fmt)
 
 
 @dataclass
@@ -95,9 +106,106 @@ def check_volume(conn: Connector, dataset: str, params: dict, state: dict) -> Re
         return Result("pass", f"{label}; not enough history yet for a baseline", current, observed)
     if current < low or current > high:
         direction = "below" if current < low else "above"
-        return Result("fail", f"{label}, {direction} the expected {low:,.0f}–{high:,.0f} (median {median:,.0f}{basis})",
-                      current, observed)
+        where = _localize(conn, dataset, params, direction, observed)
+        return Result("fail", f"{label}, {direction} the expected {low:,.0f}–{high:,.0f} (median {median:,.0f}{basis})"
+                      f"{where}", current, observed)
     return Result("pass", f"{label}, within {low:,.0f}–{high:,.0f}{basis}", current, observed)
+
+
+def _localize(conn: Connector, dataset: str, params: dict, direction: str, observed: dict) -> str:
+    """Where in the window a volume gap sits. Splits the latest window and each earlier one into slices (hours, or
+    10 minutes for a one-hour window), compares each slice with the median of the same slice in earlier windows, and
+    names the shortest stretch that accounts for at least 75% of the gap. One extra aggregate query, run only when the
+    check has already failed; if it cannot run, the failure is reported without it."""
+    hours, windows = int(params.get("windowHours", 24)), int(params.get("lookbackWindows", 7))
+    step = (COMPARE_STEP_HOURS.get(params.get("compareTo", "previousWindows")) or hours) * HOUR
+    w = hours * HOUR
+    n = min(hours, 24) if hours > 1 else 6
+    size = w // n
+    d = conn.dialect
+    buckets = [(d.ago(step * i + w - j * size), d.ago(step * i + w - (j + 1) * size))
+               for i in range(windows + 1) for j in range(n)]
+    try:
+        row = conn.row(d.bucket_sql(dataset, params["column"], buckets, (d.ago(step * windows + w), d.ago(0))))
+    except ConnectorError:
+        return ""
+    vals = [int(v or 0) for v in row]
+    cur = vals[:n]
+    expected = [statistics.median(vals[i * n + j] for i in range(1, windows + 1)) for j in range(n)]
+    sign = 1 if direction == "below" else -1
+    gaps = [max(sign * (e - c), 0.0) for e, c in zip(expected, cur)]
+    total = sum(gaps)
+    if total <= 0:
+        return ""
+    best = None
+    for a in range(n):
+        acc = 0.0
+        for b in range(a, n):
+            acc += gaps[b]
+            if acc >= 0.75 * total:
+                if best is None or (b - a, -acc) < (best[1] - best[0], -best[2]):
+                    best = (a, b, acc)
+                break
+    a, b, acc = best
+    if (b - a + 1) * 2 > n:  # more than half the window: nothing to point at
+        return "; the gap is spread across the whole window"
+    end = _clock()
+    start, stop = end - w + a * size, end - w + (b + 1) * size
+    fmt = "%H:%M" if hours <= 24 else "%d %b %H:%M"
+    rows, usual = sum(cur[a:b + 1]), sum(expected[a:b + 1])
+    observed["localized"] = {"from": _utc(start, "%Y-%m-%dT%H:%M:%SZ"), "to": _utc(stop, "%Y-%m-%dT%H:%M:%SZ"),
+                             "share": round(acc / total, 3), "rows": rows, "usual": usual}
+    what = "shortfall" if direction == "below" else "excess"
+    return (f". {acc / total:.0%} of the {what} is between {_utc(start, fmt)} and {_utc(stop, fmt)} UTC "
+            f"({rows:,} rows; usually about {usual:,.0f})")
+
+
+def check_history(conn: Connector, dataset: str, params: dict, state: dict) -> Result:
+    """Remembers each settled clock hour's row count and fails when one changes later: a backfill that rewrote a past
+    day, a delete, a replay that duplicated an hour. Hours younger than settleHours are still loading and only
+    recorded once they settle. The remembered counts live in the check's state; data restored to what was first
+    seen, or "Accept current counts", ends the failure."""
+    hours, settle = int(params.get("hours", 48)), int(params.get("settleHours", 2))
+    tolerance = float(params.get("tolerancePct", 0))
+    d = conn.dialect
+    now = _clock()
+    anchor = int(now // HOUR * HOUR)  # start of the current, incomplete hour
+    starts = [anchor - k * HOUR for k in range(hours, 0, -1)]
+    row = conn.row(d.bucket_sql(dataset, params["column"], [(d.at(t), d.at(t + HOUR)) for t in starts],
+                                (d.at(starts[0]), d.at(anchor))))
+    counts = {str(t): int(v or 0) for t, v in zip(starts, row)}
+    settled = [t for t in starts if t + HOUR + settle * HOUR <= now]  # ended at least settleHours ago
+    known = state.get("hours") or {}
+    remembered, changes = {}, []
+    for t in settled:
+        key, now_n = str(t), counts[str(t)]
+        if key in known:
+            before = int(known[key])
+            remembered[key] = before
+            if now_n != before and abs(now_n - before) > before * tolerance / 100:
+                changes.append((t, before, now_n))
+        else:
+            remembered[key] = now_n
+    observed = {"settledHours": len(settled), "changedHours": len(changes),
+                "counts": {str(t): counts[str(t)] for t in settled}}
+    new_state = {**state, "hours": remembered}
+    if not changes:
+        new = len(settled) - sum(1 for t in settled if str(t) in known)
+        note = f"; {new} newly settled hour(s) recorded" if new and len(known) else ""
+        if not known:
+            return Result("pass", f"Recorded row counts for {len(settled)} settled hours; watching them for changes",
+                          0, observed, new_state)
+        return Result("pass", f"No change in {len(settled)} settled hours (last {hours} h){note}", 0, observed, new_state)
+    changes.sort(key=lambda c: -abs(c[2] - c[1]))
+    parts = []
+    for t, before, now_n in changes[:3]:
+        pct = f" ({(now_n - before) / before:+.1%})" if before else ""
+        parts.append(f"{_utc(t, '%d %b %H:00')} UTC had {before:,} rows when it settled, now {now_n:,}{pct}")
+    more = f"; and {len(changes) - 3} more hour(s)" if len(changes) > 3 else ""
+    observed["changes"] = [{"hour": _utc(t, "%Y-%m-%dT%H:00:00Z"), "before": b, "now": a} for t, b, a in changes]
+    moved = sum(abs(a - b) for _, b, a in changes)
+    return Result("fail", f"Past data changed in {len(changes)} settled hour(s): {'; '.join(parts)}{more}",
+                  moved, observed, new_state)
 
 
 def _diff(expected: list[dict], actual: list[dict], allow_extra: bool,
@@ -191,7 +299,8 @@ def check_assertion(conn: Connector, dataset: str, params: dict, state: dict) ->
 
 
 CHECKS = {"freshness": check_freshness, "volume": check_volume, "schema": check_schema,
-          "not_null": check_not_null, "unique": check_unique, "assertion": check_assertion}
+          "not_null": check_not_null, "unique": check_unique, "assertion": check_assertion,
+          "history": check_history}
 
 
 def evaluate(conn: Connector, kind: str, dataset: str, params: dict, state: dict | None = None) -> Result:

@@ -133,6 +133,10 @@ class Dialect:
     def ago(self, seconds: int) -> str:
         raise NotImplementedError
 
+    def at(self, epoch: int) -> str:
+        """An absolute instant (seconds since 1970-01-01 UTC) as a timestamp expression."""
+        raise NotImplementedError
+
     def normalize_type(self, value: str) -> str:
         t = re.sub(r"\s+", " ", value.strip().lower())
         t = re.sub(r"\(.*\)$", "", t).strip()
@@ -165,6 +169,14 @@ class Dialect:
             return ""
         return f"{self.column(scan_column)} >= {self.ago(int(scan_hours) * 3600)}"
 
+    def bucket_sql(self, dataset: str, column: str, buckets: list[tuple[str, str]], span: tuple[str, str]) -> str:
+        """One row: the number of rows whose column falls in each [low, high) bucket. Bounds are SQL expressions
+        from at() or ago(); span is a single range covering every bucket, so a partitioned table reads only those
+        partitions."""
+        col = self.column(column)
+        sums = [f"SUM(CASE WHEN {col} >= {lo} AND {col} < {hi} THEN 1 ELSE 0 END)" for lo, hi in buckets]
+        return f"SELECT {', '.join(sums)} FROM {self.table(dataset)} WHERE {col} >= {span[0]} AND {col} < {span[1]}"
+
     def null_sql(self, dataset: str, column: str, scan_column: str | None = None, scan_hours: int | None = None) -> str:
         cond = self.recent(scan_column, scan_hours)
         where = f" WHERE {cond}" if cond else ""
@@ -195,6 +207,9 @@ class PostgresDialect(Dialect):
     def ago(self, seconds: int) -> str:
         return f"(now() - interval '{int(seconds)} seconds')"
 
+    def at(self, epoch: int) -> str:
+        return f"to_timestamp({int(epoch)})"
+
 
 class SnowflakeDialect(Dialect):
     name = "snowflake"
@@ -213,6 +228,9 @@ class SnowflakeDialect(Dialect):
     def ago(self, seconds: int) -> str:
         return f"DATEADD('second', -{int(seconds)}, CURRENT_TIMESTAMP())"
 
+    def at(self, epoch: int) -> str:
+        return f"TO_TIMESTAMP_LTZ({int(epoch)})"
+
 
 class BigQueryDialect(Dialect):
     name = "bigquery"
@@ -230,6 +248,9 @@ class BigQueryDialect(Dialect):
 
     def ago(self, seconds: int) -> str:
         return f"TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {int(seconds)} SECOND)"
+
+    def at(self, epoch: int) -> str:
+        return f"TIMESTAMP_SECONDS({int(epoch)})"
 
 
 DIALECTS = {"postgres": PostgresDialect(), "snowflake": SnowflakeDialect(), "bigquery": BigQueryDialect()}

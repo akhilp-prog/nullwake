@@ -283,6 +283,21 @@ def parse_contract(doc: dict, where: str, source_yaml: str, connection_types: di
                 params["compareTo"] = compare
         add("volume", "volume", params, _severity(vol, vw, "warning"))
 
+    hist = spec.get("history")
+    if hist is not None:
+        hw = f"{where}.spec.history"
+        if not isinstance(hist, dict):
+            raise ContractError(f"{hw}: expected a mapping with at least column")
+        params = {
+            "column": _ident(_req(hist, "column", hw), f"{hw}.column").lower(),
+            "hours": _num(hist, "hours", hw, 48, 6, 168),
+            "settleHours": _num(hist, "settleHours", hw, 2, 1, 48),
+            "tolerancePct": _num(hist, "tolerancePct", hw, 0, 0, 100, integer=False),
+        }
+        if params["settleHours"] >= params["hours"] - 1:
+            raise ContractError(f"{hw}.settleHours: must be smaller than hours - 1, or no hour ever settles")
+        add("history", "history", params, _severity(hist, hw, "warning"))
+
     checks = spec.get("checks", []) or []
     if not isinstance(checks, list):
         raise ContractError(f"{where}.spec.checks: expected a list")
@@ -299,7 +314,7 @@ def parse_contract(doc: dict, where: str, source_yaml: str, connection_types: di
             _severity(chk, cw, "warning"))
 
     if not monitors:
-        raise ContractError(f"{where}: define at least one of schema, freshness, volume, uniqueKey or checks")
+        raise ContractError(f"{where}: define at least one of schema, freshness, volume, history, uniqueKey or checks")
     names = [m.name for m in monitors]
     if len(set(names)) != len(names):
         raise ContractError(f"{where}: duplicate check names")
