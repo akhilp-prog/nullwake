@@ -30,6 +30,8 @@ POLICY = {
     ("GET", "/api/v1/incidents/{incident_id}"): "viewer",
     ("POST", "/api/v1/checks/{check_id}/run"): "editor", ("POST", "/api/v1/incidents/{incident_id}/acknowledge"): "editor",
     ("POST", "/api/v1/config/apply"): "editor",
+    ("GET", "/api/v1/health"): "viewer", ("GET", "/api/v1/health/{name}"): "viewer",
+    ("GET", "/badge/{name}.svg"): "public",  # verdict only, and only with a signed link (trust.py)
 }
 DENIED = {401, 403}
 

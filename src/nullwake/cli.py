@@ -251,6 +251,11 @@ def cmd_init(args) -> int:
     return 0
 
 
+def cmd_mcp(args) -> int:
+    from .mcp import serve
+    return serve()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="nullwake", description="Data reliability that runs inside your network.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -300,6 +305,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--force", action="store_true", help="overwrite existing contract files")
     p.add_argument("--timeout", type=int, default=120)
     p.set_defaults(fn=cmd_init)
+    p = sub.add_parser("mcp", help="MCP server (stdio) so AI agents can ask whether a table is safe to use; needs "
+                       "NULLWAKE_URL and NULLWAKE_API_TOKEN (a viewer token)")
+    p.set_defaults(fn=cmd_mcp)
     args = parser.parse_args(argv)
     return args.fn(args)
 

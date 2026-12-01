@@ -201,6 +201,11 @@ through a proxy that overwrites the header.
 - Local accounts only; OIDC SSO is on the roadmap. Put Nullwake behind your identity-aware proxy if SSO is required today.
 - Single organization per deployment (no multi-tenancy).
 - `/metrics` and `/readyz` are unauthenticated and blocked at the bundled proxy; expose them only on internal networks.
+- Dashboard badges (`/badge/{contract}.svg`, off unless `NULLWAKE_BADGE_KEY` is set) are public by design so BI tools
+  can load them. Each link carries an HMAC signature for one contract and returns that contract's verdict (OK,
+  degraded, unknown, data issue) and nothing else; a wrong signature and an unknown contract both answer 404. Anyone
+  holding a badge link can watch that verdict; rotate `NULLWAKE_BADGE_KEY` to invalidate every link. The proxy's
+  access log drops query strings, so signatures are not logged.
 - Webhook destinations are whatever URL the operator puts in `worker.env`; there is no built-in destination
   allowlist. Restrict the worker's egress at the network layer if that matters.
 - Releases are not yet signed and no SBOM is published; base images are referenced by tag. Build from a pinned

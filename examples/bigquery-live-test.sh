@@ -25,7 +25,7 @@ test)
   sed "s/__PROJECT__/$P/" ~/bigquery-live-test-contracts.yaml > /tmp/bq-contracts.yaml
   gcloud compute scp /tmp/bq-contracts.yaml $VM:~/nullwake/bq/contracts.yaml --zone $ZONE
   gcloud compute ssh $VM --zone $ZONE --command 'sudo docker run --rm -u root -v ~/nullwake/bq:/bq:ro -e BQ_KEY=/bq/key.json \
-    --entrypoint nullwake nullwake:0.9.1 check /bq/contracts.yaml --timeout 60'
+    --entrypoint nullwake nullwake:0.10.0 check /bq/contracts.yaml --timeout 60'
   echo "exit code $?" ;;
 defects)
   bq query -q --use_legacy_sql=false "INSERT INTO $DS.orders (order_id,customer_id,amount,status,loaded_at)

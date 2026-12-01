@@ -12,6 +12,7 @@ from .contracts import ContractError, load_documents, parse_bundle
 from .deps import get_db, require, settings_dep, verify_mutation
 from .models import CheckRun, Connection, Contract, Incident, Monitor
 from .security import Principal
+from .trust import ORDER, contract_health
 
 STATUS = func.coalesce(Monitor.last_status, "pending").label("status")
 
@@ -185,3 +186,33 @@ async def apply_config(request: Request, dry_run: bool = False, prune: bool = Fa
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     return summary.as_dict()
+
+
+def _health_rows(db: Session, settings: Settings) -> list[dict]:
+    contracts = db.scalars(select(Contract).where(Contract.retired_at.is_(None)).order_by(Contract.name)).all()
+    incidents = {i.monitor_id: i for i in db.scalars(select(Incident).where(Incident.status != "resolved"))}
+    return [contract_health(c, incidents, settings.public_url) for c in contracts]
+
+
+@router.get("/health")
+def health(dataset: str | None = None, db: Session = Depends(get_db), settings: Settings = Depends(settings_dep),
+           _: Principal = Depends(require("viewer"))):
+    """Is each table safe to use right now? `dataset` filters by table (case-insensitive; a bare table name matches
+    any schema). Meant to be called before using the data: by a dashboard, a job, or an AI agent."""
+    rows = _health_rows(db, settings)
+    if dataset:
+        want = dataset.strip().lower()
+        rows = [r for r in rows if r["dataset"].lower() == want or r["dataset"].lower().split(".")[-1] == want]
+    worst = max((r["verdict"] for r in rows), key=ORDER.index, default="unknown")
+    return {"verdict": worst, "safeToUse": all(r["safeToUse"] for r in rows) and bool(rows),
+            "counts": {v: sum(1 for r in rows if r["verdict"] == v) for v in ORDER}, "tables": rows}
+
+
+@router.get("/health/{name}")
+def health_one(name: str, db: Session = Depends(get_db), settings: Settings = Depends(settings_dep),
+               _: Principal = Depends(require("viewer"))):
+    c = db.scalar(select(Contract).where(Contract.name == name, Contract.retired_at.is_(None)))
+    if c is None:
+        raise HTTPException(404, "contract not found")
+    incidents = {i.monitor_id: i for i in db.scalars(select(Incident).where(Incident.status != "resolved"))}
+    return contract_health(c, incidents, settings.public_url)

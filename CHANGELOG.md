@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.0 (2026-12-01)
+
+"Is this data safe to use?", answered before the data is used.
+
+- Every contract gets a verdict from its checks' latest results: `ok`, `degraded` (a warning check failing),
+  `unknown` (not run, cannot run, or no run for three intervals) or `unsafe` (a critical check failing), with the
+  reasons, worst first.
+- `GET /api/v1/health` (optionally `?dataset=`) and `GET /api/v1/health/{name}`, viewer role.
+- Dashboard badges: `/badge/{contract}.svg?k=...`, a signed per-contract link that shows the verdict only and needs
+  no sign-in, for Metabase, Looker or Superset dashboards. Off unless `NULLWAKE_BADGE_KEY` is set; editors see the
+  link on the contract page. `make-env.sh` generates the key for new installs.
+- `nullwake mcp`: a Model Context Protocol server (stdio) with read-only tools `check_data_health` and
+  `list_data_issues`, so AI agents check a table before answering from it. It calls the health API with a viewer
+  token and holds no warehouse credentials.
+
 ## 0.9.1 (2026-12-01)
 
 - New `lateArrivals` check: `lateArrivals: {eventColumn: created_at, loadedColumn: loaded_at, maxLagMinutes: 30}`.

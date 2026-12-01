@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -16,6 +16,7 @@ from .deps import SESSION_COOKIE, client_ip, get_db, optional_principal, setting
 from .models import (AlertChannel, AlertDelivery, ApiToken, AuditEntry, CheckRun, Connection, Contract, Incident,
                      LoginAttempt, Monitor, User, WorkerHeartbeat, utcnow)
 from .monitors import human_minutes
+from .trust import badge_ok, badge_signature, badge_svg, contract_health
 from .security import (Principal, create_api_token, create_session, record_failure, throttled, token_hash,
                        verify_login)
 
@@ -293,7 +294,27 @@ def contract_detail(request: Request, name: str, db: Session = Depends(get_db), 
         values = db.scalars(select(CheckRun.value).where(CheckRun.monitor_id == m.id)
                             .order_by(CheckRun.id.desc()).limit(40)).all()
         sparks[m.id] = sparkline(list(reversed(values)))
-    return render(request, "contract.html", user, contract=contract, sparks=sparks)
+    settings = get_settings()
+    badge = None
+    if settings.badge_key and len(settings.badge_key) >= 32 and user.can("editor"):
+        badge = f"{settings.origin}/badge/{contract.name}.svg?k={badge_signature(settings.badge_key, contract.name)}"
+    return render(request, "contract.html", user, contract=contract, sparks=sparks, badge=badge)
+
+
+@router.get("/badge/{name}.svg")
+def badge(name: str, k: str = "", db: Session = Depends(get_db), settings: Settings = Depends(settings_dep)):
+    """A contract's verdict as an image, for dashboards. No sign-in: the link's signature is the permission, and the
+    image shows the verdict only. Unknown contracts and bad signatures both answer 404, so names cannot be probed."""
+    if not badge_ok(settings.badge_key, name, k):
+        raise HTTPException(404, "not found")
+    contract = db.scalar(select(Contract).where(Contract.name == name, Contract.retired_at.is_(None)))
+    if contract is None:
+        raise HTTPException(404, "not found")
+    incidents = {i.monitor_id: i for i in db.scalars(select(Incident).where(Incident.status != "resolved"))}
+    verdict = contract_health(contract, incidents)["verdict"]
+    return Response(badge_svg(contract.name, verdict), media_type="image/svg+xml",
+                    headers={"Cache-Control": "no-cache, max-age=0",
+                             "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"})
 
 
 @router.get("/checks/{check_id}")

@@ -21,6 +21,14 @@
   </tbody>
 </table>
 </section>
+{% if badge %}
+<section class="card">
+  <div class="card-h"><h2>Dashboard badge</h2><span class="muted">shows this table's verdict only; no sign-in needed</span></div>
+  <p><img src="{{ badge }}" alt="data status for {{ contract.name }}"></p>
+  <p class="muted small">Add it as an image to a Metabase, Looker or Superset dashboard so readers see whether the data is safe to use. Anyone with the link sees the verdict, nothing else.</p>
+  <pre><code>{{ badge }}</code></pre>
+</section>
+{% endif %}
 <section class="card">
   <div class="card-h"><h2>Contract source</h2><span class="muted">sha256 {{ contract.checksum[:12] }}</span></div>
   <pre><code>{{ contract.source_yaml }}</code></pre>

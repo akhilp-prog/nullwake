@@ -20,6 +20,7 @@ x-settings: &settings
   NULLWAKE_LOG_WAREHOUSE_ERRORS: ${NULLWAKE_LOG_WAREHOUSE_ERRORS:-false}
   NULLWAKE_SQL_AUTHOR_ROLE: ${NULLWAKE_SQL_AUTHOR_ROLE:-admin}
   NULLWAKE_TOKEN_DAYS: ${NULLWAKE_TOKEN_DAYS:-90}
+  NULLWAKE_BADGE_KEY: ${NULLWAKE_BADGE_KEY:-}  # signs dashboard badge links; badges are off when empty
   NULLWAKE_DEADMAN_URL: ${NULLWAKE_DEADMAN_URL:-}
   # OpenTelemetry export (off unless an endpoint is set): see docs/operations.md, "Traces and metrics"
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
@@ -36,7 +37,7 @@ x-settings: &settings
 
 x-app: &app
   build: .
-  image: nullwake:${NULLWAKE_VERSION:-0.9.1}
+  image: nullwake:${NULLWAKE_VERSION:-0.10.0}
   restart: unless-stopped
   read_only: true
   tmpfs: [/tmp]

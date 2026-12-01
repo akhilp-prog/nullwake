@@ -157,6 +157,28 @@ spec:
 See [`demo/contracts`](demo/contracts) and [`examples/`](examples) (Snowflake, BigQuery, Slack, signed webhooks,
 GitHub Actions).
 
+## Is this data safe to use?
+
+Every contract gets one verdict, worked out from its checks' latest results: `ok`, `degraded` (a warning-severity
+check is failing), `unknown` (a check has not run, cannot run, or has not run for three intervals) or `unsafe` (a
+critical check is failing). It is there to be asked before the data is used, not only after an alert fires:
+
+- **Programs:** `GET /api/v1/health?dataset=fct_orders` (viewer token) returns the verdict, `safeToUse` and the
+  failing checks with their messages. A job can refuse to publish a report built on an `unsafe` table.
+- **Dashboards:** with `NULLWAKE_BADGE_KEY` set (32+ random characters), each contract page shows editors a badge
+  link to add as an image to a Metabase, Looker or Superset dashboard. The link is signed per contract and shows
+  the verdict only, so it works without sign-in and cannot be used for anything else.
+- **AI agents:** `nullwake mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server with two
+  read-only tools, `check_data_health` and `list_data_issues`. An agent asks before it answers from a table, and
+  says so when the data is being repaired instead of quoting a wrong number. For Claude Desktop or Claude Code:
+
+  ```json
+  {"mcpServers": {"nullwake": {"command": "nullwake", "args": ["mcp"],
+    "env": {"NULLWAKE_URL": "https://nullwake.example.com", "NULLWAKE_API_TOKEN": "nw_..."}}}}
+  ```
+
+  Use a viewer token. The MCP server holds no warehouse credentials and reads no rows; it relays verdicts.
+
 ## Use it in CI
 
 ```yaml
@@ -182,7 +204,7 @@ OpenAPI at `/api/openapi.json`. Authenticate with `Authorization: Bearer nw_…`
 
 | Method | Path | Role |
 | --- | --- | --- |
-| `GET` | `/api/v1/status`, `/contracts`, `/contracts/{name}`, `/checks`, `/checks/{id}/runs`, `/incidents`, `/incidents/{id}` | viewer |
+| `GET` | `/api/v1/status`, `/contracts`, `/contracts/{name}`, `/checks`, `/checks/{id}/runs`, `/incidents`, `/incidents/{id}`, `/health`, `/health/{name}` | viewer |
 | `POST` | `/api/v1/incidents/{id}/acknowledge`, `/checks/{id}/run` | editor |
 | `POST` | `/api/v1/config/apply?dry_run=true` (YAML body) | editor (admin for connections/channels) |
 
@@ -196,13 +218,13 @@ export NULLWAKE_TEST_WAREHOUSE_DSN="host=localhost dbname=warehouse user=postgre
 pytest
 ```
 
-The suite (237 tests) runs against real Postgres: checks against live tables, read-only and timeout enforcement,
+The suite (251 tests) runs against real Postgres: checks against live tables, read-only and timeout enforcement,
 incident lifecycle, `SKIP LOCKED` claiming under contention, signed webhook delivery and retry, RBAC, CSRF/origin
 checks, throttling, and the CLI's CI exit codes.
 
 ## Status
 
-Version 0.9.1, running in production at [app.nullwake.si](https://app.nullwake.si/) (product site: [nullwake.si](https://nullwake.si)). Postgres is fully tested end to end. Snowflake is verified
+Version 0.10.0, running in production at [app.nullwake.si](https://app.nullwake.si/) (product site: [nullwake.si](https://nullwake.si)). Postgres is fully tested end to end. Snowflake is verified
 against a live Snowflake account (November 2026): all six check types pass on healthy data, and a planted duplicate
 order and negative amount are both caught, using a key-pair service user and a read-only role. Snowflake checks also
 run end to end in CI against the [fakesnow](https://github.com/tekumara/fakesnow) emulator. BigQuery is verified against a live project
