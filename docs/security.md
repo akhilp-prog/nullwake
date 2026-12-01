@@ -183,8 +183,8 @@ not legal advice.
 - **Access matrix** (`tests/test_access_matrix.py`): every route is called anonymously, with a forged token, and
   as each role by session and by token; a route added without an access policy fails the build. It also covers
   cross-site form posts (wrong `Origin`, missing CSRF token) and tokens on web pages.
-- **Static analysis**, run before each release: `bandit -r src`, `pip-audit` against the exact production
-  dependencies, and semgrep's Python, FastAPI, SQLAlchemy, secrets and Dockerfile rules. Last run (0.7.0): no
+- **Static analysis**: every push runs `ruff` (bug-finding rules only) and `pip-audit` against the production
+  dependencies in CI. Before each release, also `bandit -r src` and semgrep's Python, FastAPI, SQLAlchemy, secrets and Dockerfile rules. Last run (0.7.0): no
   known-vulnerable dependencies; every SQL-construction flag reviewed (identifiers are validated against
   `^[A-Za-z_][A-Za-z0-9_$]*$`, values are bound parameters, the statement timeout is an integer).
 - **Abuse cases**: a dbt manifest with an injected table name, a connection pointed at a secret-holding variable

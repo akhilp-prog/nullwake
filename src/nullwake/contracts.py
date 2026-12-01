@@ -30,7 +30,7 @@ from typing import Any
 
 import yaml
 
-from .connectors import CONNECTION_TYPES, DIALECTS, ConnectorError, guard_select, ident, split_dataset
+from .connectors import CONNECTION_TYPES, DIALECTS, ConnectorError, guard_select, ident
 
 API_VERSION = "nullwake/v1"
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
@@ -197,7 +197,20 @@ def parse_contract(doc: dict, where: str, source_yaml: str, connection_types: di
     interval = _num(schedule, "intervalMinutes", f"{where}.spec.schedule", 15, 1, 1440) * 60
     monitors: list[MonitorDef] = []
 
+    # scanWindow limits the row-level checks (not-null and unique) to recent rows, so on a large partitioned table they
+    # read recent partitions instead of the whole table. Unique then means unique within the window.
+    scan: dict = {}
+    window = spec.get("scanWindow")
+    if window is not None:
+        sw = f"{where}.spec.scanWindow"
+        if not isinstance(window, dict):
+            raise ContractError(f"{sw}: expected a mapping with column and hours")
+        scan = {"scanColumn": _ident(_req(window, "column", sw), f"{sw}.column").lower(),
+                "scanHours": _num(window, "hours", sw, None, 1, 8760)}
+
     def add(suffix: str, kind: str, params: dict, severity: str):
+        if kind in ("not_null", "unique"):
+            params = {**params, **scan}
         monitors.append(MonitorDef(f"{name}.{suffix}", kind, connection, dataset, params, severity, interval))
 
     schema = spec.get("schema")

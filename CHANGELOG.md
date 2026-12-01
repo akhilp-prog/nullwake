@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.7 (2026-12-01)
+
+- Contracts take an optional `scanWindow: {column: loaded_at, hours: 72}`. With it, the not-null and unique checks
+  (`nullable: false`, `unique: true`, `uniqueKey`) count only rows from that many recent hours, so on a large
+  partitioned BigQuery or Snowflake table they read recent partitions instead of the whole table. Unique then
+  means unique within the window. Without `scanWindow` nothing changes.
+- Watchdog: an alert that was given up on no longer holds `/watchdog` at 503 (and the dead-man ping off) for a full
+  day once its channel has delivered a newer alert, for example after a broken webhook URL is fixed.
+- CI: a lint job runs `ruff` (bug-finding rules only, in `ruff.toml`) and `pip-audit` on every push. Two unused
+  imports removed.
+- Version numbers in the README, on the site, in `llms.txt` and in the BigQuery example were out of date (0.6.2 to
+  0.8.4); they now match, and `tests/test_versions.py` fails the build if they drift again.
+
 ## 0.8.6 (2026-12-01)
 
 Security fixes from an audit of 0.8.5 (Cloudflare's security-audit method, deep profile). Each fix has a regression

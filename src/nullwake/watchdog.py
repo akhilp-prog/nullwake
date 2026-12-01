@@ -13,7 +13,8 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import Integer, cast, func, or_, select
+from sqlalchemy import Integer, cast, exists, func, or_, select
+from sqlalchemy.orm import aliased
 
 from .config import Settings
 from .models import AlertDelivery, CheckRun, Monitor, WorkerHeartbeat
@@ -34,12 +35,18 @@ def overdue_checks(session, grace_seconds: int) -> int:
 
 
 def stalled_deliveries(session) -> int:
-    """Alerts that are stuck: still pending 15 minutes after they were written, or given up on in the last day."""
+    """Alerts that are stuck: still pending 15 minutes after they were written, or given up on in the last day on a
+    channel that has not delivered anything since. Once a channel delivers again (the webhook was fixed), its earlier
+    failures stop holding the watchdog at 503."""
+    later = aliased(AlertDelivery)
+    recovered = exists().where(later.channel_id == AlertDelivery.channel_id, later.status == "sent",
+                               later.created_at > AlertDelivery.created_at)
     return session.scalar(
         select(func.count()).select_from(AlertDelivery).where(or_(
             (AlertDelivery.status == "pending")
             & (AlertDelivery.created_at < func.now() - timedelta(seconds=STALLED_DELIVERY_SECONDS)),
-            (AlertDelivery.status == "failed") & (AlertDelivery.created_at > func.now() - timedelta(days=1)),
+            (AlertDelivery.status == "failed") & (AlertDelivery.created_at > func.now() - timedelta(days=1))
+            & ~recovered,
         ))) or 0
 
 

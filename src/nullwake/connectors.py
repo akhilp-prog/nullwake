@@ -158,14 +158,26 @@ class Dialect:
         return (f"SELECT {', '.join(buckets)} FROM {self.table(dataset)} "
                 f"WHERE {col} >= {self.ago(step * lookback_windows + w)}")
 
-    def null_sql(self, dataset: str, column: str) -> str:
-        return f"SELECT COUNT(*), COUNT(*) - COUNT({self.column(column)}) FROM {self.table(dataset)}"
+    def recent(self, scan_column: str | None, scan_hours: int | None) -> str:
+        """Condition limiting a check to rows from the last scan_hours (by scan_column), or '' for the whole table.
+        On a partitioned table this is what lets the warehouse read recent partitions only."""
+        if not scan_column or not scan_hours:
+            return ""
+        return f"{self.column(scan_column)} >= {self.ago(int(scan_hours) * 3600)}"
 
-    def duplicate_sql(self, dataset: str, columns: list[str]) -> str:
+    def null_sql(self, dataset: str, column: str, scan_column: str | None = None, scan_hours: int | None = None) -> str:
+        cond = self.recent(scan_column, scan_hours)
+        where = f" WHERE {cond}" if cond else ""
+        return f"SELECT COUNT(*), COUNT(*) - COUNT({self.column(column)}) FROM {self.table(dataset)}{where}"
+
+    def duplicate_sql(self, dataset: str, columns: list[str], scan_column: str | None = None,
+                      scan_hours: int | None = None) -> str:
         cols = ", ".join(self.column(c) for c in columns)
-        not_null = " AND ".join(f"{self.column(c)} IS NOT NULL" for c in columns)
+        conds = [f"{self.column(c)} IS NOT NULL" for c in columns]
+        if cond := self.recent(scan_column, scan_hours):
+            conds.append(cond)
         return (f"SELECT COALESCE(SUM(n - 1), 0) FROM (SELECT COUNT(*) AS n FROM {self.table(dataset)} "
-                f"WHERE {not_null} GROUP BY {cols} HAVING COUNT(*) > 1) d")
+                f"WHERE {' AND '.join(conds)} GROUP BY {cols} HAVING COUNT(*) > 1) d")
 
 
 class PostgresDialect(Dialect):

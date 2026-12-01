@@ -240,7 +240,7 @@ def test_prune_requires_admin_and_changes_nothing_when_refused(client, ids, db, 
 def test_tokens_expire_and_demotion_revokes_higher_tokens(client, db, seeded):
     from datetime import timedelta
 
-    from nullwake.models import ApiToken, utcnow
+    from nullwake.models import utcnow
     from nullwake.security import token_principal, upsert_user
 
     from .test_web import PASSWORD

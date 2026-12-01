@@ -141,23 +141,33 @@ def check_schema(conn: Connector, dataset: str, params: dict, state: dict) -> Re
     return Result("pass", f"Schema matches ({len(actual)} columns){suffix}", len(actual), observed)
 
 
+def _scope(params: dict) -> str:
+    return f" in the last {params['scanHours']} h" if params.get("scanHours") else ""
+
+
 def check_not_null(conn: Connector, dataset: str, params: dict, state: dict) -> Result:
-    total, nulls = conn.row(conn.dialect.null_sql(dataset, params["column"]))
+    total, nulls = conn.row(conn.dialect.null_sql(dataset, params["column"], params.get("scanColumn"),
+                                                  params.get("scanHours")))
     total, nulls = int(total or 0), int(nulls or 0)
     pct = (nulls / total * 100) if total else 0.0
     observed = {"rows": total, "nulls": nulls, "nullPct": round(pct, 4)}
+    if params.get("scanHours"):
+        observed["scanHours"] = params["scanHours"]
     if pct > float(params.get("maxNullPct", 0)):
-        return Result("fail", f"{nulls:,} of {total:,} rows have NULL {params['column']} ({pct:.2f}%)", pct, observed)
-    return Result("pass", f"No unexpected NULLs in {params['column']} ({total:,} rows)", pct, observed)
+        return Result("fail", f"{nulls:,} of {total:,} rows{_scope(params)} have NULL {params['column']} "
+                      f"({pct:.2f}%)", pct, observed)
+    return Result("pass", f"No unexpected NULLs in {params['column']} ({total:,} rows{_scope(params)})", pct, observed)
 
 
 def check_unique(conn: Connector, dataset: str, params: dict, state: dict) -> Result:
-    (dupes,) = conn.row(conn.dialect.duplicate_sql(dataset, params["columns"]))
+    (dupes,) = conn.row(conn.dialect.duplicate_sql(dataset, params["columns"], params.get("scanColumn"),
+                                                   params.get("scanHours")))
     dupes = int(dupes or 0)
     key = ", ".join(params["columns"])
+    observed = {"duplicates": dupes, **({"scanHours": params["scanHours"]} if params.get("scanHours") else {})}
     if dupes:
-        return Result("fail", f"{dupes:,} duplicate row(s) on ({key})", dupes, {"duplicates": dupes})
-    return Result("pass", f"({key}) is unique", 0, {"duplicates": 0})
+        return Result("fail", f"{dupes:,} duplicate row(s) on ({key}){_scope(params)}", dupes, observed)
+    return Result("pass", f"({key}) is unique{_scope(params)}", 0, observed)
 
 
 def check_assertion(conn: Connector, dataset: str, params: dict, state: dict) -> Result:

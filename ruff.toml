@@ -1,0 +1,10 @@
+line-length = 120
+target-version = "py312"
+
+[lint]
+# Only rules that find real bugs: syntax errors, undefined names and unused imports, mutable default arguments, eval,
+# and unsafe yaml.load. Style rules are left out on purpose.
+select = ["E9", "F", "B006", "S307", "S506"]
+
+[lint.per-file-ignores]
+"tests/*" = ["F811"]  # pytest fixtures are imported by name into the modules that use them
