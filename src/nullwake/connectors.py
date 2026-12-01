@@ -137,6 +137,10 @@ class Dialect:
         """An absolute instant (seconds since 1970-01-01 UTC) as a timestamp expression."""
         raise NotImplementedError
 
+    def seconds_between(self, start: str, end: str) -> str:
+        """end - start in seconds, for two timestamp expressions."""
+        raise NotImplementedError
+
     def normalize_type(self, value: str) -> str:
         t = re.sub(r"\s+", " ", value.strip().lower())
         t = re.sub(r"\(.*\)$", "", t).strip()
@@ -177,6 +181,15 @@ class Dialect:
         sums = [f"SUM(CASE WHEN {col} >= {lo} AND {col} < {hi} THEN 1 ELSE 0 END)" for lo, hi in buckets]
         return f"SELECT {', '.join(sums)} FROM {self.table(dataset)} WHERE {col} >= {span[0]} AND {col} < {span[1]}"
 
+    def lateness_sql(self, dataset: str, event_column: str, loaded_column: str, max_lag_seconds: int,
+                     hours: int) -> str:
+        """For rows loaded in the last `hours`: how many, how many arrived more than max_lag_seconds after their event
+        time, and the largest delay."""
+        ev, ld = self.column(event_column), self.column(loaded_column)
+        lag = self.seconds_between(ev, ld)
+        return (f"SELECT COUNT(*), SUM(CASE WHEN {lag} > {int(max_lag_seconds)} THEN 1 ELSE 0 END), MAX({lag}) "
+                f"FROM {self.table(dataset)} WHERE {ld} >= {self.ago(int(hours) * 3600)} AND {ev} IS NOT NULL")
+
     def null_sql(self, dataset: str, column: str, scan_column: str | None = None, scan_hours: int | None = None) -> str:
         cond = self.recent(scan_column, scan_hours)
         where = f" WHERE {cond}" if cond else ""
@@ -210,6 +223,9 @@ class PostgresDialect(Dialect):
     def at(self, epoch: int) -> str:
         return f"to_timestamp({int(epoch)})"
 
+    def seconds_between(self, start: str, end: str) -> str:
+        return f"EXTRACT(EPOCH FROM ({end} - {start}))"
+
 
 class SnowflakeDialect(Dialect):
     name = "snowflake"
@@ -231,6 +247,9 @@ class SnowflakeDialect(Dialect):
     def at(self, epoch: int) -> str:
         return f"TO_TIMESTAMP_LTZ({int(epoch)})"
 
+    def seconds_between(self, start: str, end: str) -> str:
+        return f"DATEDIFF('second', {start}, {end})"
+
 
 class BigQueryDialect(Dialect):
     name = "bigquery"
@@ -251,6 +270,9 @@ class BigQueryDialect(Dialect):
 
     def at(self, epoch: int) -> str:
         return f"TIMESTAMP_SECONDS({int(epoch)})"
+
+    def seconds_between(self, start: str, end: str) -> str:
+        return f"TIMESTAMP_DIFF({end}, {start}, SECOND)"
 
 
 DIALECTS = {"postgres": PostgresDialect(), "snowflake": SnowflakeDialect(), "bigquery": BigQueryDialect()}

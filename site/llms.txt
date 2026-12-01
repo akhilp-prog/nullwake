@@ -7,12 +7,13 @@ Source code: https://github.com/akhilp-prog/nullwake
 Live demo: https://app.nullwake.si/demo (one click, read-only, no sign-up)
 Contact: hello@nullwake.si
 Built by: Akhil Pettem, data engineer, Bengaluru, India
-Current version: 0.9.0 (December 2026)
+Current version: 0.9.1 (December 2026)
 
 ## What it does
 
 - Checks: freshness, row volume, schema drift, null rates, duplicates and custom SQL assertions.
 - History: remembers how many rows each past hour held and alerts when an already-checked hour changes later (a backfill, delete or replay that rewrote history). A failed volume check also says which part of the window the gap is in.
+- Late data: flags rows that land long after the time they describe (event time vs load time), which a freshness check cannot see.
 - Warehouses: Postgres 14+, Snowflake, BigQuery. Verified against live Snowflake and BigQuery accounts.
 - dbt: `nullwake init --dbt target/manifest.json` drafts one contract per model from existing dbt tests (unique, not_null, accepted_values, relationships, source freshness, meta.owner). The checks then run on their own schedule, not only when dbt runs.
 - Incidents: one incident per failing check, with owner, acknowledgement, history and automatic resolution.

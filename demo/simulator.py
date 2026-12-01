@@ -2,7 +2,7 @@
 
 Loads orders and payments continuously into Postgres and injects realistic failures
 (stalled loader, schema change, duplicate load, NULL burst, volume drop, bad amounts, a silent
-backfill that rewrites a past hour) on a schedule, then heals them. All data is synthetic.
+backfill that rewrites a past hour, a late batch of old orders) on a schedule, then heals them. All data is synthetic.
 
     python demo/simulator.py init         # create schema, read-only role, 14 days of history
     python demo/simulator.py run          # load every minute and cycle failure scenarios
@@ -25,7 +25,7 @@ from psycopg import sql
 
 ORDERS_PER_HOUR = 80
 SCENARIOS = ("stalled_loader", "schema_change", "duplicate_load", "null_burst", "volume_drop", "negative_amounts",
-             "silent_backfill")
+             "silent_backfill", "late_batch")
 HEALTHY_MINUTES = 40
 # How long each failure lasts before the simulated on-call engineer fixes it. Freshness and volume
 # need longer windows to cross their thresholds.
@@ -143,6 +143,21 @@ def set_scenario(conn, name: str) -> None:
                                   WHERE o.created_at >= hour.h AND o.created_at < hour.h + interval '1 hour'
                                     AND o.order_id % 10 < 3 RETURNING o.*)
                         INSERT INTO sim_internal.holdback SELECT * FROM moved""")
+    if name == "late_batch":
+        # A stuck partition of 40 orders from 3 to 5 hours ago finally lands: loaded now, long after the hours it
+        # belongs to were reported. Their ids are kept so the "fix" can remove them again.
+        _, _, next_id, _ = state(conn)
+        conn.execute("CREATE SCHEMA IF NOT EXISTS sim_internal; "
+                     "CREATE TABLE IF NOT EXISTS sim_internal.late_ids (order_id bigint)")
+        conn.execute("""INSERT INTO analytics.fct_orders
+                        SELECT %(n)s + g, 1 + (g * 37) %% 5000, 42.00, 'EUR', 'paid',
+                               now() - interval '3 hours' - g * interval '3 minutes', now()
+                        FROM generate_series(0, 39) g""", {"n": next_id})
+        conn.execute("INSERT INTO sim_internal.late_ids SELECT %(n)s + g FROM generate_series(0, 39) g", {"n": next_id})
+        conn.execute("UPDATE analytics.sim_state SET next_order_id = %s WHERE id = 1", (next_id + 40,))
+    if current == "late_batch" and name != "late_batch":
+        conn.execute("DELETE FROM analytics.fct_orders WHERE order_id IN (SELECT order_id FROM sim_internal.late_ids); "
+                     "TRUNCATE sim_internal.late_ids")
     if current == "silent_backfill" and name != "silent_backfill":
         # The on-call engineer re-runs the backfill correctly: the hour gets its rows back.
         conn.execute("INSERT INTO analytics.fct_orders SELECT * FROM sim_internal.holdback; "

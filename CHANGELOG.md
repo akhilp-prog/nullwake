@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.1 (2026-12-01)
+
+- New `lateArrivals` check: `lateArrivals: {eventColumn: created_at, loadedColumn: loaded_at, maxLagMinutes: 30}`.
+  For rows loaded in the last `hours` (default 24) it counts those that arrived more than `maxLagMinutes` after
+  their event time, and fails above `maxLatePct` (default 1%), naming the worst delay. A freshness check only sees
+  that new data keeps arriving; this one sees that some of it belongs to hours that were already reported. Pairs
+  with `history`, which shows which past hours the late rows changed.
+- Demo: an eighth scenario, a late batch of 40 orders from 3 to 5 hours ago, caught by `orders.late_arrivals` and
+  `orders.history` together.
+
 ## 0.9.0 (2026-12-01)
 
 Nullwake now remembers what it has already checked.

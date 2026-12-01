@@ -10,7 +10,7 @@ from typing import Any
 
 from .connectors import Connector, ConnectorError
 
-KINDS = ("freshness", "volume", "schema", "not_null", "unique", "assertion", "history")
+KINDS = ("freshness", "volume", "schema", "not_null", "unique", "assertion", "history", "late_arrivals")
 HOUR = 3600
 
 
@@ -208,6 +208,28 @@ def check_history(conn: Connector, dataset: str, params: dict, state: dict) -> R
                   moved, observed, new_state)
 
 
+def check_late_arrivals(conn: Connector, dataset: str, params: dict, state: dict) -> Result:
+    """Rows that arrive long after the moment they describe. A freshness check sees the newest load and is happy;
+    meanwhile records for earlier hours keep trickling in, so reports read before they arrived were incomplete."""
+    hours, max_lag = int(params.get("hours", 24)), int(params["maxLagMinutes"])
+    rows, late, worst = conn.row(conn.dialect.lateness_sql(dataset, params["eventColumn"], params["loadedColumn"],
+                                                           max_lag * 60, hours))
+    rows, late = int(rows or 0), int(late or 0)
+    worst_min = _num(worst) / 60 if worst is not None and math.isfinite(_num(worst)) else None
+    pct = late / rows * 100 if rows else 0.0
+    limit = float(params.get("maxLatePct", 1.0))
+    observed = {"rows": rows, "late": late, "latePct": round(pct, 3), "maxLagMinutes": max_lag, "hours": hours,
+                **({"worstLagMinutes": round(worst_min, 1)} if worst_min is not None else {})}
+    if not rows:
+        return Result("pass", f"No rows loaded in the last {hours} h", 0.0, observed)
+    worst_txt = f"; the latest was {human_minutes(worst_min)} behind" if worst_min and worst_min > max_lag else ""
+    summary = (f"{late:,} of {rows:,} rows loaded in the last {hours} h arrived more than "
+               f"{human_minutes(max_lag)} after their {params['eventColumn']} ({pct:.2f}%)")
+    if pct > limit:
+        return Result("fail", f"{summary}{worst_txt}; allowed {limit:g}%", pct, observed)
+    return Result("pass", f"{summary}, within {limit:g}%", pct, observed)
+
+
 def _diff(expected: list[dict], actual: list[dict], allow_extra: bool,
           compare_nullability: bool = False) -> tuple[list[str], list[str]]:
     """compare_nullability is for baselines (observed DDL). In a contract, nullable: false is enforced on the
@@ -300,7 +322,8 @@ def check_assertion(conn: Connector, dataset: str, params: dict, state: dict) ->
 
 CHECKS = {"freshness": check_freshness, "volume": check_volume, "schema": check_schema,
           "not_null": check_not_null, "unique": check_unique, "assertion": check_assertion,
-          "history": check_history}
+          "history": check_history,
+          "late_arrivals": check_late_arrivals}
 
 
 def evaluate(conn: Connector, kind: str, dataset: str, params: dict, state: dict | None = None) -> Result:

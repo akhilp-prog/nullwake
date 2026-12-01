@@ -26,6 +26,9 @@ spec:
   # Remembers how many orders each past hour held and alerts if one changes later (a backfill or delete that
   # rewrites history). Current loads can look perfectly healthy while yesterday's revenue quietly changes.
   history: {column: created_at, hours: 48, settleHours: 2, severity: critical}
+  # Orders should land within minutes of being placed. A batch that arrives hours late makes earlier hours'
+  # numbers wrong for everyone who read them before it landed.
+  lateArrivals: {eventColumn: created_at, loadedColumn: loaded_at, maxLagMinutes: 30, maxLatePct: 1, hours: 6}
   checks:
     - name: no_negative_amounts
       description: Refunds are modelled as status = 'refunded', never as negative amounts.

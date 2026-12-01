@@ -209,3 +209,111 @@ def test_demo_silent_backfill_is_caught_and_cleared_by_the_history_check(wh, pg,
         assert evaluate(pg, "history", "analytics.fct_orders", params, broken.state).status == "pass"
     finally:
         wh.execute("DROP SCHEMA IF EXISTS analytics CASCADE; DROP SCHEMA IF EXISTS sim_internal CASCADE")
+
+
+# --- 0.9.1: late arrivals -------------------------------------------------------------------------------------------
+
+LATE = {"eventColumn": "created_at", "loadedColumn": "loaded_at", "maxLagMinutes": 30, "maxLatePct": 1.0, "hours": 6}
+
+
+def make_events(wh, on_time: int, late_minutes: list[int]):
+    wh.execute("CREATE TABLE nwtest.ev (id serial, created_at timestamptz, loaded_at timestamptz)")
+    wh.execute(f"INSERT INTO nwtest.ev (created_at, loaded_at) SELECT now() - g * interval '1 minute' - interval '2 minutes', "
+               f"now() - g * interval '1 minute' FROM generate_series(1, {on_time}) g")
+    for m in late_minutes:
+        wh.execute("INSERT INTO nwtest.ev (created_at, loaded_at) VALUES (now() - %s * interval '1 minute', now())", (m,))
+
+
+def test_late_arrivals_pass_when_data_lands_on_time(wh, pg):
+    make_events(wh, 200, [45])  # one late row out of 201: 0.5%
+    r = evaluate(pg, "late_arrivals", "nwtest.ev", LATE)
+    assert r.status == "pass" and r.observed["late"] == 1 and r.observed["rows"] == 201, r.message
+
+
+def test_late_arrivals_fail_on_a_late_batch_and_report_the_worst_delay(wh, pg):
+    make_events(wh, 100, [200] * 9 + [570])
+    r = evaluate(pg, "late_arrivals", "nwtest.ev", LATE)
+    assert r.status == "fail", r.message
+    assert "10 of 110 rows loaded in the last 6 h arrived more than 30 min after their created_at" in r.message
+    assert "the latest was 9.5 h behind" in r.message and r.observed["worstLagMinutes"] == pytest.approx(570, abs=1)
+
+
+def test_late_arrivals_only_look_at_recent_loads(wh, pg):
+    make_events(wh, 50, [])
+    wh.execute("INSERT INTO nwtest.ev (created_at, loaded_at) SELECT now() - interval '3 days', now() - interval '2 days' "
+               "FROM generate_series(1, 30)")  # old, long-settled lateness is not today's problem
+    assert evaluate(pg, "late_arrivals", "nwtest.ev", LATE).status == "pass"
+    wh.execute("TRUNCATE nwtest.ev")
+    assert "No rows loaded" in evaluate(pg, "late_arrivals", "nwtest.ev", LATE).message
+
+
+@pytest.mark.parametrize("dialect", ["postgres", "snowflake", "bigquery"])
+def test_lateness_sql_compares_the_two_columns(dialect):
+    from nullwake.connectors import DIALECTS
+    d = DIALECTS[dialect]
+    sql = d.lateness_sql("s.t", "created_at", "loaded_at", 1800, 6)
+    assert d.seconds_between(d.column("created_at"), d.column("loaded_at")) in sql and "> 1800" in sql
+
+
+@pytest.mark.parametrize("body,match", [
+    ("lateArrivals: {eventColumn: a, loadedColumn: b}", "maxLagMinutes"),
+    ("lateArrivals: {eventColumn: a, loadedColumn: a, maxLagMinutes: 5}", "different"),
+    ("lateArrivals: {loadedColumn: b, maxLagMinutes: 5}", "eventColumn"),
+    ("lateArrivals: {eventColumn: a, loadedColumn: b, maxLagMinutes: 5, maxLatePct: 101}", "maxLatePct"),
+])
+def test_late_arrivals_contract_is_validated(tmp_path, body, match):
+    path = tmp_path / "c.yaml"
+    path.write_text(CONNECTION_YAML + "---" + contract_yaml(body))
+    with pytest.raises(ContractError, match=match):
+        load_bundle([path])
+
+
+def test_late_arrivals_on_snowflake(monkeypatch):
+    fakesnow = pytest.importorskip("fakesnow")
+    from nullwake.connectors import open_connector
+
+    from .test_snowflake import SPEC
+    monkeypatch.setenv("SF_PASSWORD", "x")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    with fakesnow.patch(create_database_on_connect=True, create_schema_on_connect=True):
+        sf = open_connector("snowflake-test", "snowflake", SPEC, 30)
+        cur = sf.conn.cursor()
+        cur.execute("CREATE OR REPLACE TABLE ANALYTICS.SALES.EV (CREATED_AT TIMESTAMP_NTZ, LOADED_AT TIMESTAMP_NTZ)")
+        fmt = "%Y-%m-%d %H:%M:%S"
+        rows = [((now - timedelta(minutes=m + 2)).strftime(fmt), (now - timedelta(minutes=m)).strftime(fmt))
+                for m in range(1, 41)]
+        rows += [((now - timedelta(hours=4)).strftime(fmt), now.strftime(fmt))] * 4
+        cur.executemany("INSERT INTO ANALYTICS.SALES.EV VALUES (%s, %s)", rows)
+        r = evaluate(sf, "late_arrivals", "SALES.EV", LATE)
+        sf.close()
+    assert r.status == "fail" and r.observed["late"] == 4 and r.observed["rows"] == 44, r.message
+
+
+def test_demo_late_batch_is_caught_and_cleared(wh, pg, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+
+    from .conftest import WAREHOUSE_ADMIN
+    spec = importlib.util.spec_from_file_location("simulator", Path(__file__).resolve().parents[1] / "demo/simulator.py")
+    sim = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sim)
+    monkeypatch.setenv("DEMO_WAREHOUSE_ADMIN_DSN", WAREHOUSE_ADMIN)
+    monkeypatch.delenv("DEMO_READER_PASSWORD", raising=False)
+    late = {**LATE, "eventColumn": "created_at", "loadedColumn": "loaded_at"}
+    hist = {"column": "created_at", "hours": 48, "settleHours": 2, "tolerancePct": 0}
+    try:
+        with sim.connect() as conn:
+            sim.init(conn)
+        assert evaluate(pg, "late_arrivals", "analytics.fct_orders", late).status == "pass"
+        base = evaluate(pg, "history", "analytics.fct_orders", hist)
+        with sim.connect() as conn:
+            sim.set_scenario(conn, "late_batch")
+        r = evaluate(pg, "late_arrivals", "analytics.fct_orders", late)
+        assert r.status == "fail" and r.observed["late"] == 40, r.message
+        assert evaluate(pg, "history", "analytics.fct_orders", hist, base.state).status == "fail"  # past hours grew
+        with sim.connect() as conn:
+            sim.set_scenario(conn, "healthy")
+        assert evaluate(pg, "late_arrivals", "analytics.fct_orders", late).status == "pass"
+        assert evaluate(pg, "history", "analytics.fct_orders", hist, base.state).status == "pass"
+    finally:
+        wh.execute("DROP SCHEMA IF EXISTS analytics CASCADE; DROP SCHEMA IF EXISTS sim_internal CASCADE")

@@ -64,7 +64,7 @@
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "Linux (Docker)",
   "license": "https://www.apache.org/licenses/LICENSE-2.0",
-  "softwareVersion": "0.9.0",
+  "softwareVersion": "0.9.1",
   "offers": {
    "@type": "Offer",
    "price": "0",
@@ -445,13 +445,18 @@
     <h2 id="catches-h">What it catches</h2>
     <p>Most data incidents are found by the person reading the dashboard. A loader stalls overnight, an upstream team renames a column, a backfill doubles a day of payments. Nullwake turns each of those into a promise the producer writes down and a check that runs on schedule.</p>
   </div>
+  <div class="ledger-col">
   <div class="ledger" role="table" aria-label="Contract terms, what Nullwake checks, and what each catches">
     <div class="lrow lhead" role="row"><span role="columnheader">In the contract</span><span role="columnheader">Nullwake checks</span><span role="columnheader">Catches</span></div>
     <div class="lrow" role="row"><code role="cell">freshness: {maxAgeMinutes: 90}</code><span role="cell">Age of the newest row, and timestamps that sit in the future</span><span role="cell">Stalled or failed loads</span></div>
     <div class="lrow" role="row"><code role="cell">volume: {windowHours: 24}</code><span role="cell">Rows in the latest window against a robust baseline of earlier windows</span><span role="cell">Partial loads, duplicated backfills</span></div>
     <div class="lrow" role="row"><code role="cell">schema: {columns: [...]}</code><span role="cell">The live table definition against the contract</span><span role="cell">Renamed, dropped or retyped columns</span></div>
     <div class="lrow" role="row"><code role="cell">nullable: false, uniqueKey</code><span role="cell">Null counts and duplicate keys</span><span role="cell">Broken joins, replayed events</span></div>
+    <div class="lrow" role="row"><code role="cell">history: {column: created_at}</code><span role="cell">How many rows each past hour held, remembered and compared on every run</span><span role="cell">Backfills, deletes or replays that quietly rewrite yesterday</span></div>
+    <div class="lrow" role="row"><code role="cell">lateArrivals: {maxLagMinutes: 30}</code><span role="cell">Rows that land long after the time they describe</span><span role="cell">Stuck partitions, reports read before the data was complete</span></div>
     <div class="lrow" role="row"><code role="cell">checks: [{sql: ...}]</code><span role="cell">Any business rule you can write as a single SELECT</span><span role="cell">Negative amounts, orphan rows, bad codes</span></div>
+  </div>
+  <p class="ledger-note">A test that runs once only sees the table as it is now. Nullwake remembers what each hour looked like when it checked it, so when yesterday&rsquo;s numbers change today, you hear about it before finance does. When a volume check fails, it also says which part of the window the gap is in: &ldquo;83% of the shortfall is between 02:10 and 03:00 UTC.&rdquo; It still reads only counts, never rows.</p>
   </div>
 </section>
 
@@ -653,7 +658,7 @@
   <div class="status">
     <h3>Where it stands, November 2026</h3>
     <dl>
-      <div><dt>Version</dt><dd>0.9.0, running in production at app.nullwake.si</dd></div>
+      <div><dt>Version</dt><dd>0.9.1, running in production at app.nullwake.si</dd></div>
       <div><dt>Postgres</dt><dd>Tested end to end against real databases</dd></div>
       <div><dt>Snowflake</dt><dd>Verified against a live account: all six check types pass on healthy data and planted defects are caught</dd></div>
       <div><dt>BigQuery</dt><dd>Verified against a live project with a read-only service account: all six check types pass and planted defects are caught</dd></div>

@@ -22,6 +22,7 @@ someone notices. Nullwake makes the producer's promises explicit and checks them
 | `schema.columns` | `information_schema` vs. the contract | renamed, dropped or retyped columns |
 | `nullable: false`, `unique: true`, `uniqueKey` | null counts and duplicate keys; add `scanWindow: {column: loaded_at, hours: 72}` on large tables to check recent rows only | broken joins, replayed events |
 | `history: {column: created_at, hours: 48}` | each settled hour's row count, remembered and compared on every run | backfills, deletes or replays that silently rewrite past data |
+| `lateArrivals: {eventColumn: created_at, loadedColumn: loaded_at, maxLagMinutes: 30}` | share of recently loaded rows that landed long after their event time | stuck partitions, retried batches, reports read before the data was complete |
 | `checks: [{sql: ...}]` | any single-`SELECT` business rule | negative amounts, orphan rows, bad codes |
 
 ## What it does
@@ -195,13 +196,13 @@ export NULLWAKE_TEST_WAREHOUSE_DSN="host=localhost dbname=warehouse user=postgre
 pytest
 ```
 
-The suite (225 tests) runs against real Postgres: checks against live tables, read-only and timeout enforcement,
+The suite (237 tests) runs against real Postgres: checks against live tables, read-only and timeout enforcement,
 incident lifecycle, `SKIP LOCKED` claiming under contention, signed webhook delivery and retry, RBAC, CSRF/origin
 checks, throttling, and the CLI's CI exit codes.
 
 ## Status
 
-Version 0.9.0, running in production at [app.nullwake.si](https://app.nullwake.si/) (product site: [nullwake.si](https://nullwake.si)). Postgres is fully tested end to end. Snowflake is verified
+Version 0.9.1, running in production at [app.nullwake.si](https://app.nullwake.si/) (product site: [nullwake.si](https://nullwake.si)). Postgres is fully tested end to end. Snowflake is verified
 against a live Snowflake account (November 2026): all six check types pass on healthy data, and a planted duplicate
 order and negative amount are both caught, using a key-pair service user and a read-only role. Snowflake checks also
 run end to end in CI against the [fakesnow](https://github.com/tekumara/fakesnow) emulator. BigQuery is verified against a live project

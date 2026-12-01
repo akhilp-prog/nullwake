@@ -298,6 +298,23 @@ def parse_contract(doc: dict, where: str, source_yaml: str, connection_types: di
             raise ContractError(f"{hw}.settleHours: must be smaller than hours - 1, or no hour ever settles")
         add("history", "history", params, _severity(hist, hw, "warning"))
 
+    late = spec.get("lateArrivals")
+    if late is not None:
+        lw = f"{where}.spec.lateArrivals"
+        if not isinstance(late, dict):
+            raise ContractError(f"{lw}: expected a mapping with eventColumn, loadedColumn and maxLagMinutes")
+        _req(late, "maxLagMinutes", lw, None)
+        params = {
+            "eventColumn": _ident(_req(late, "eventColumn", lw), f"{lw}.eventColumn").lower(),
+            "loadedColumn": _ident(_req(late, "loadedColumn", lw), f"{lw}.loadedColumn").lower(),
+            "maxLagMinutes": _num(late, "maxLagMinutes", lw, None, 1, 43200),
+            "maxLatePct": _num(late, "maxLatePct", lw, 1.0, 0, 100, integer=False),
+            "hours": _num(late, "hours", lw, 24, 1, 720),
+        }
+        if params["eventColumn"] == params["loadedColumn"]:
+            raise ContractError(f"{lw}: eventColumn and loadedColumn must be different columns")
+        add("late_arrivals", "late_arrivals", params, _severity(late, lw, "warning"))
+
     checks = spec.get("checks", []) or []
     if not isinstance(checks, list):
         raise ContractError(f"{where}.spec.checks: expected a list")
@@ -314,7 +331,7 @@ def parse_contract(doc: dict, where: str, source_yaml: str, connection_types: di
             _severity(chk, cw, "warning"))
 
     if not monitors:
-        raise ContractError(f"{where}: define at least one of schema, freshness, volume, history, uniqueKey or checks")
+        raise ContractError(f"{where}: define at least one of schema, freshness, volume, history, lateArrivals, uniqueKey or checks")
     names = [m.name for m in monitors]
     if len(set(names)) != len(names):
         raise ContractError(f"{where}: duplicate check names")
