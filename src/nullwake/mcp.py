@@ -48,17 +48,31 @@ TOOLS = [
 
 class NullwakeClient:
     def __init__(self, url: str, token: str, transport: httpx.BaseTransport | None = None):
+        url, token = (url or "").strip(), (token or "").strip()  # a pasted token often carries a newline or space
         if not url or not token:
             raise ValueError("set NULLWAKE_URL and NULLWAKE_API_TOKEN")
+        if any(ch.isspace() or not ch.isprintable() for ch in token):
+            raise ValueError("NULLWAKE_API_TOKEN contains spaces or control characters; copy it again")
         self.http = httpx.Client(base_url=url.rstrip("/"), timeout=15.0, transport=transport,
                                  headers={"Authorization": f"Bearer {token}", "User-Agent": f"nullwake-mcp/{__version__}"})
 
     def health(self) -> dict:
-        r = self.http.get("/api/v1/health")
+        """The health API's answer. Errors are reported by kind only: an httpx error message can quote request
+        headers, and the token must never end up in what the agent sees or logs."""
+        try:
+            r = self.http.get("/api/v1/health")
+        except httpx.TimeoutException:
+            raise RuntimeError("Nullwake did not answer in time") from None
+        except httpx.HTTPError as exc:
+            raise RuntimeError(f"could not connect to Nullwake ({exc.__class__.__name__})") from None
         if r.status_code in (401, 403):
             raise RuntimeError("Nullwake refused the API token (expired, revoked or wrong server?)")
-        r.raise_for_status()
-        return r.json()
+        if r.status_code >= 400:
+            raise RuntimeError(f"Nullwake answered HTTP {r.status_code}")
+        try:
+            return r.json()
+        except ValueError:
+            raise RuntimeError("Nullwake's answer was not JSON (is NULLWAKE_URL the Nullwake server?)") from None
 
 
 def _match(tables: list[dict], want: str) -> list[dict]:
@@ -82,9 +96,15 @@ def call_tool(client: NullwakeClient, name: str, args: dict) -> tuple[str, Any, 
     """(text, structured result, is_error)."""
     try:
         data = client.health()
-    except (httpx.HTTPError, RuntimeError, ValueError) as exc:
-        msg = f"Could not reach Nullwake: {exc}. Treat the data's health as unknown."
-        return msg, {"verdict": "unknown", "safeToUse": False, "error": str(exc)}, True
+    except RuntimeError as exc:
+        why = str(exc)
+    except Exception as exc:  # noqa: BLE001 - name the kind only; the text could quote request headers
+        why = f"unexpected {exc.__class__.__name__}"
+    else:
+        why = None
+    if why is not None:
+        msg = f"Could not reach Nullwake: {why}. Treat the data's health as unknown."
+        return msg, {"verdict": "unknown", "safeToUse": False, "error": why}, True
     tables = data.get("tables", [])
     if name == "check_data_health":
         want = str(args.get("table", "")).strip()

@@ -37,7 +37,7 @@ x-settings: &settings
 
 x-app: &app
   build: .
-  image: nullwake:${NULLWAKE_VERSION:-0.10.0}
+  image: nullwake:${NULLWAKE_VERSION:-0.10.1}
   restart: unless-stopped
   read_only: true
   tmpfs: [/tmp]

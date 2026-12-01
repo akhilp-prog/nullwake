@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1 (2026-12-01)
+
+- `nullwake mcp`: the API token is trimmed (a pasted token often ends in a space or newline), a token with spaces
+  inside is refused with a clear message, and connection errors are reported by kind only. Before, an error raised
+  while sending the request could quote the Authorization header, so the token reached the agent. If you ran 0.10.0
+  and saw a connection error, revoke that token and create a new one.
+
 ## 0.10.0 (2026-12-01)
 
 "Is this data safe to use?", answered before the data is used.

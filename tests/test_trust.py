@@ -207,3 +207,17 @@ def test_mcp_stdio_loop():
           client=NullwakeClient("http://nw.test", "t", transport=httpx.MockTransport(empty)))
     replies = [json.loads(x) for x in out.getvalue().splitlines()]
     assert [r.get("id") for r in replies] == [1, None, 2] and replies[1]["error"]["code"] == -32700
+
+
+def test_mcp_never_repeats_the_token_in_errors():
+    secret = "nw_abcd1234_SECRETSECRETSECRET"
+
+    def boom(request):
+        raise httpx.ConnectError(f"failed sending header Authorization: Bearer {secret}")
+
+    client = NullwakeClient("http://nw.test", secret + " \n", transport=httpx.MockTransport(boom))  # trailing space trimmed
+    assert client.http.headers["authorization"] == f"Bearer {secret}"
+    res = rpc(client, "tools/call", {"name": "list_data_issues"})["result"]
+    assert res["isError"] is True and secret not in json.dumps(res) and "ConnectError" in res["content"][0]["text"]
+    with pytest.raises(ValueError, match="spaces or control characters"):
+        NullwakeClient("http://nw.test", "nw_a b")
