@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.8.6 (2026-12-01)
+
+Security fixes from an audit of 0.8.5 (Cloudflare's security-audit method, deep profile). Each fix has a regression
+test in `tests/test_security_fixes.py`. None needs a migration.
+
+- Contracts: YAML anchors and aliases are refused, and a contract spec over 256 kB is refused. A few hundred bytes of
+  nested aliases could expand to megabytes that were stored and re-read on every page load.
+- Sign-in: wrong-password counting takes a per-key lock, so parallel requests can no longer get more than the limit
+  of attempts through.
+- Demo: one-click demo sign-ins are limited per IP address (10 per 15 minutes). The demo account's password works on
+  /login only in demo mode and only while the account is a viewer, and its sessions last at most 8 hours.
+- Slack alerts: values from contracts and the warehouse (check name, message, dataset, owner) are escaped, so they
+  cannot add `@channel` mentions or disguised links.
+- Connections: the refusal to monitor Nullwake's own database checks the catalog in every schema, so a
+  `search_path` option in the DSN no longer gets around it.
+- `nullwake init`: warehouse column names that are not plain identifiers are left out of drafts (with a note), so a
+  crafted name cannot add keys or comments to the generated YAML.
+- dbt import: accepted values with backslashes, quotes or control characters are not drafted for Snowflake or
+  BigQuery, where a backslash escapes inside a string literal. Non-finite numbers are refused everywhere.
+- Users and tokens: deleting a user revokes the API tokens they created; creating a user again at a lower role
+  revokes their tokens that outrank it.
+- Worker: a result that cannot be stored is recorded as an internal error and the check's lease is released, and one
+  failing check no longer stops the rest of the batch. A freshness check whose newest timestamp is 'infinity' fails
+  with a clear message.
+- Contract specs are loaded only when needed, and the incidents API caps `limit` at 500.
+- Privacy page: the demo's abuse-protection counter now also counts demo entries (still kept 15 minutes).
+
 ## 0.8.5 (2026-11-28)
 
 - Volume checks take an optional `compareTo`: `previousWindows` (the default, unchanged), `sameTimeOfDay` or

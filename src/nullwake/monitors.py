@@ -42,6 +42,10 @@ def check_freshness(conn: Connector, dataset: str, params: dict, state: dict) ->
             return Result("fail", f"No rows in {dataset} in the last {scan} h; contract allows "
                           f"{human_minutes(limit)}", None, {"rows": 0, "scanHours": scan})
         return Result("fail", f"{dataset} has no rows with {params['column']} set", None, {"rows": count or 0})
+    if not math.isfinite(_num(age)):
+        # e.g. a row stamped 'infinity': no real age can be worked out, and it would hide a stopped load
+        return Result("fail", f"Newest {params['column']} is not a real point in time (an 'infinity' value?); "
+                      "a bad timestamp can hide a stopped load", None, {"rows": count})
     skew = float(params.get("maxFutureSkewMinutes", 5))
     if _num(age) < -skew * 60:
         ahead = -_num(age) / 60

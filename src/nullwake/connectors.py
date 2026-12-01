@@ -271,8 +271,10 @@ class PostgresConnector(Connector):
     def _refuse_own_database(self) -> None:
         """A connection that lands in Nullwake's own metadata database (users, sessions, tokens) is refused, whatever
         the DSN is called: counting queries there could leak account data to anyone who can apply contracts."""
-        found = self._run("SELECT to_regclass('api_tokens') IS NOT NULL AND to_regclass('sessions') IS NOT NULL "
-                          "AND to_regclass('alembic_version') IS NOT NULL")
+        # Look in the catalog across all schemas: unqualified to_regclass() follows search_path, which a DSN option or
+        # role setting can change, while datasets may still name public.<table> directly.
+        found = self._run("SELECT count(DISTINCT c.relname) = 3 FROM pg_catalog.pg_class c "
+                          "WHERE c.relname IN ('api_tokens', 'sessions', 'alembic_version') AND c.relkind IN ('r', 'p')")
         if found and found[0][0]:
             self.conn.close()
             raise ConnectorError(f"cannot connect to {self.name}: it points at Nullwake's own database; "

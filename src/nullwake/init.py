@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .connectors import ColumnInfo, Connector
+from .connectors import IDENT, ColumnInfo, Connector
 
 TIMESTAMP_TYPES = {
     "timestamp with time zone", "timestamp without time zone", "timestamp", "timestamptz",
@@ -76,9 +76,14 @@ def pick_timestamp(columns: list[ColumnInfo]) -> tuple[ColumnInfo | None, str]:
 
 
 def _q(value: str) -> str:
-    """YAML-safe scalar for identifiers and types."""
+    """YAML-safe scalar for identifiers and types (JSON strings are valid YAML double-quoted scalars)."""
     return value if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_ .$@+-]*", value) and value.strip() == value \
-        and value.lower() not in {"yes", "no", "true", "false", "on", "off", "null", "y", "n"} else repr(value)
+        and value.lower() not in {"yes", "no", "true", "false", "on", "off", "null", "y", "n"} else json.dumps(value)
+
+
+def _c(value: str) -> str:
+    """Text that is safe inside a one-line YAML comment or a terminal note."""
+    return re.sub(r"[\x00-\x1f\x7f\x85\u2028\u2029]", "?", str(value))
 
 
 def draft_contract(connection: str, dataset: str, columns: list[ColumnInfo], primary_key: list[str], owner: str,
@@ -88,6 +93,13 @@ def draft_contract(connection: str, dataset: str, columns: list[ColumnInfo], pri
     table = dataset.split(".")[-1]
     name = contract_name(name_hint or table, taken)
     notes: list[str] = []
+    # Column names come from the warehouse. Ones that are not plain identifiers (spaces, quotes, line breaks...) are
+    # left out of the draft: a contract could not use them anyway, and writing them into YAML is how a crafted name
+    # could add keys to the file.
+    odd = [c.name for c in columns if not IDENT.fullmatch(c.name)]
+    columns = [c for c in columns if IDENT.fullmatch(c.name)]
+    notes += [f"column {_c(n)!r} left out: not a valid identifier for a contract" for n in odd]
+    primary_key = [k for k in primary_key if IDENT.fullmatch(k)]
     if h.owner:
         owner = h.owner
     origin = f"the table definition and {h.source}" if h.source else "the table definition"
@@ -140,10 +152,10 @@ def draft_contract(connection: str, dataset: str, columns: list[ColumnInfo], pri
         out.append(f"  # freshness: none ({why})")
     else:
         if h.max_age_minutes:
-            note = f"  # {h.source} freshness error_after; column: {why}" if "loaded_at" in why else \
-                f"  # {h.source} freshness; {ts.name} chosen as the {why}"
+            note = f"  # {_c(h.source)} freshness error_after; column: {_c(why)}" if "loaded_at" in why else \
+                f"  # {_c(h.source)} freshness; {_c(ts.name)} chosen as the {_c(why)}"
         else:
-            note = f"{todo} ({ts.name} chosen as the {why})"
+            note = f"{todo} ({_c(ts.name)} chosen as the {_c(why)})"
         out.append(f"  freshness: {{column: {_q(ts.name)}, maxAgeMinutes: {age}}}{note}")
         if UPDATED.search(ts.name.lower()) and not ARRIVAL.search(ts.name.lower()) and "loaded_at" not in why:
             notes.append(f"freshness uses {ts.name} (an update time); no volume check, because update times move "

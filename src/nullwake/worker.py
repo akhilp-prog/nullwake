@@ -35,6 +35,7 @@ from .config import Settings
 from .db import session_factory
 from .engine import load_check, prune_history, record_result, run_spec
 from .models import Monitor, WorkerHeartbeat
+from .monitors import Result
 from .watchdog import monitoring_status
 
 log = logging.getLogger("nullwake.worker")
@@ -160,14 +161,33 @@ def _execute(monitor_id: int, settings: Settings, trigger: str, claim: Claim | N
             log.warning("stale result discarded: the claim was taken over or the check changed while it ran",
                         extra={"check": monitor.name, "status": result.status})
             return "stale"
-        record_result(session, monitor, result, duration, started, trigger, settings.public_url)
-        if claim is not None:
-            rerun = (monitor.run_requests or 0) > claim.run_requests
-            monitor.next_run_at = func.now() if rerun else func.now() + timedelta(seconds=monitor.interval_seconds)
-            monitor.lease_owner, monitor.lease_token, monitor.lease_expires_at = None, None, None
-        session.commit()
-        log.info("check finished", extra={"check": monitor.name, "status": result.status, "duration_ms": duration})
+        name = monitor.name
+        try:
+            record_result(session, monitor, result, duration, started, trigger, settings.public_url)
+            _finish_claim(monitor, claim)
+            session.commit()
+        except Exception as exc:  # noqa: BLE001 - one check that cannot be stored must not stall the others
+            session.rollback()
+            log.error("check result could not be stored; recorded as an error instead",
+                      extra={"check": name, "error": exc.__class__.__name__})
+            result = Result("error", f"internal error: result could not be stored ({exc.__class__.__name__})")
+            monitor = session.get(Monitor, monitor_id, with_for_update=True)
+            if monitor is None or (claim is not None and monitor.lease_token != claim.token):
+                session.rollback()
+                return "stale"
+            record_result(session, monitor, result, duration, started, trigger, settings.public_url)
+            _finish_claim(monitor, claim)
+            session.commit()
+        log.info("check finished", extra={"check": name, "status": result.status, "duration_ms": duration})
         return result.status
+
+
+def _finish_claim(monitor: Monitor, claim) -> None:
+    """Release the lease and schedule the next run."""
+    if claim is not None:
+        rerun = (monitor.run_requests or 0) > claim.run_requests
+        monitor.next_run_at = func.now() if rerun else func.now() + timedelta(seconds=monitor.interval_seconds)
+        monitor.lease_owner, monitor.lease_token, monitor.lease_expires_at = None, None, None
 
 
 def heartbeat(session, worker_id: str, ran: int) -> None:
@@ -257,7 +277,11 @@ def run_forever(settings: Settings, once: bool = False) -> None:
                     with factory() as session:
                         if not renew_lease(session, claim.monitor_id, claim.token, settings.lease_seconds):
                             continue
-                    execute(claim.monitor_id, settings, claim=claim)
+                    try:
+                        execute(claim.monitor_id, settings, claim=claim)
+                    except Exception:  # noqa: BLE001 - keep going with the rest of the batch
+                        log.exception("check could not be run; continuing with the rest of the batch",
+                                      extra={"check_id": claim.monitor_id})
                     ran += 1
                     with factory() as session:
                         heartbeat(session, worker_id, 1)

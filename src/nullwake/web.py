@@ -14,7 +14,7 @@ from . import __version__, engine
 from .config import Settings, get_settings
 from .deps import SESSION_COOKIE, client_ip, get_db, optional_principal, settings_dep, verify_mutation
 from .models import (AlertChannel, AlertDelivery, ApiToken, AuditEntry, CheckRun, Connection, Contract, Incident,
-                     Monitor, WorkerHeartbeat, utcnow)
+                     LoginAttempt, Monitor, User, WorkerHeartbeat, utcnow)
 from .monitors import human_minutes
 from .security import (Principal, create_api_token, create_session, record_failure, throttled, token_hash,
                        verify_login)
@@ -96,14 +96,20 @@ def login(request: Request, email: str = Form(..., max_length=254), password: st
     if user is None:
         record_failure(db, keys)
         return render(request, "login.html", None, 401, settings=settings, error="Email or password is incorrect.")
-    token, _ = create_session(db, user, settings.session_hours)
-    if _is_demo_user(settings, user.email):
+    demo = _is_demo_account(settings, user.email)
+    if demo and not (_demo_available(settings) and user.role == "viewer"):
+        # The demo account's published password only opens the read-only demo, and only while demo mode is on.
+        record_failure(db, keys)
+        return render(request, "login.html", None, 401, settings=settings, error="Email or password is incorrect.")
+    hours = min(settings.session_hours, DEMO_SESSION_HOURS) if demo else settings.session_hours
+    token, _ = create_session(db, user, hours)
+    if demo:
         engine.audit(db, user.email, "auth.login", "")  # demo visitors stay anonymous
         _forget_demo_ips(db, settings)
     else:
         engine.audit(db, user.email, "auth.login", "", ip=keys[0][3:])
     response = RedirectResponse("/", 303)
-    response.set_cookie(SESSION_COOKIE, token, max_age=settings.session_hours * 3600, httponly=True,
+    response.set_cookie(SESSION_COOKIE, token, max_age=hours * 3600, httponly=True,
                         secure=settings.secure_cookies, samesite="lax", path="/")
     return response
 
@@ -112,30 +118,39 @@ def _demo_available(settings: Settings) -> bool:
     return bool(settings.demo_mode and settings.demo_user and settings.demo_password)
 
 
-def _is_demo_user(settings: Settings, email: str) -> bool:
-    return bool(settings.demo_mode and settings.demo_user and email == settings.demo_user.strip().lower())
+DEMO_SESSION_HOURS = 8
 
 
 def _forget_demo_ips(db: Session, settings: Settings) -> None:
-    """Strip any IP left on the demo account's audit entries (for example from before demo sign-ins were anonymous)."""
+    """Strip any IP left on the demo account's audit entries (for example from before demo sign-ins were anonymous).
+    Run on password sign-ins to the demo account only, not on every one-click demo visit."""
     db.execute(text("UPDATE audit_log SET detail = detail - 'ip' WHERE actor = :u AND detail ? 'ip'"),
                {"u": settings.demo_user.strip().lower()})
 
 
+def _is_demo_account(settings: Settings, email: str) -> bool:
+    """The configured demo account, whether or not demo mode is currently on."""
+    return bool(settings.demo_user and email == settings.demo_user.strip().lower())
+
+
 def _start_demo_session(request: Request, db: Session, settings: Settings):
-    keys = [f"ip:{client_ip(request, settings)}"]
-    if throttled(db, keys):
+    ip = client_ip(request, settings)
+    keys = [f"ip:{ip}"]
+    demo_key = f"demo:{ip}"
+    if throttled(db, keys + [demo_key]):  # demo sign-ins share the 10-per-15-minutes limit per address
         return render(request, "login.html", None, 429, settings=settings,
                       error="Too many sign-in attempts. Wait 15 minutes and try again.")
-    user = verify_login(db, settings.demo_user, settings.demo_password)
+    # The demo password is server configuration, so there is nothing to verify: look the account up directly
+    # instead of spending an Argon2 hash on every anonymous click.
+    user = db.scalar(select(User).where(User.email == settings.demo_user.strip().lower(), User.is_active.is_(True)))
     if user is None or user.role != "viewer":
         record_failure(db, keys)
         return render(request, "login.html", None, 503, settings=settings,
                       error="The demo is not available right now. Try again in a few minutes.")
-    hours = min(settings.session_hours, 8)
+    db.add(LoginAttempt(key=demo_key[:300]))  # successful demo sign-ins count toward their own per-address limit
+    hours = min(settings.session_hours, DEMO_SESSION_HOURS)
     token, _ = create_session(db, user, hours)
     engine.audit(db, user.email, "auth.demo", "")  # no IP: demo visitors stay anonymous
-    _forget_demo_ips(db, settings)
     response = RedirectResponse("/", 303)
     response.set_cookie(SESSION_COOKIE, token, max_age=hours * 3600, httponly=True,
                         secure=settings.secure_cookies, samesite="lax", path="/")

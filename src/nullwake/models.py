@@ -76,7 +76,7 @@ class Contract(Base):
     source_yaml: Mapped[str] = mapped_column(Text)
     checksum: Mapped[str] = mapped_column(String(64))
     version: Mapped[int] = mapped_column(Integer, default=1)
-    spec: Mapped[dict] = mapped_column(JSONB, default=dict)
+    spec: Mapped[dict] = mapped_column(JSONB, default=dict, deferred=True)  # can be large; loaded only when used
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     monitors: Mapped[list["Monitor"]] = relationship(back_populates="contract", order_by="Monitor.name")

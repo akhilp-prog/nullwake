@@ -95,7 +95,7 @@ def run_now(check_id: int, request: Request, db: Session = Depends(get_db),
 
 
 @router.get("/incidents")
-def incidents(status: str = Query("active", pattern="^(active|resolved|all)$"), limit: int = Query(100, le=500),
+def incidents(status: str = Query("active", pattern="^(active|resolved|all)$"), limit: int = Query(100, ge=1, le=500),
               db: Session = Depends(get_db), _: Principal = Depends(require("viewer"))):
     stmt = select(Incident).order_by(Incident.id.desc()).limit(limit)
     if status == "active":

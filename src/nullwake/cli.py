@@ -107,21 +107,24 @@ def cmd_user(args) -> int:
 
 
 def _delete_user(email: str) -> int:
-    """Erase an account (for example a GDPR or DPDP erasure request). Sessions go with it; the audit log keeps history."""
-    from sqlalchemy import select
+    """Erase an account (for example a GDPR or DPDP erasure request). Sessions go with it, API tokens it created are
+    revoked, and the audit log keeps history."""
+    from sqlalchemy import select, update
 
     from .db import session_scope
     from .engine import audit
-    from .models import User
+    from .models import ApiToken, User, utcnow
     email = email.strip().lower()
     with session_scope() as db:
         user = db.scalar(select(User).where(User.email == email))
         if user is None:
             print(f"error: no user {email}", file=sys.stderr)
             return 1
+        revoked = db.execute(update(ApiToken).where(ApiToken.created_by == email, ApiToken.revoked_at.is_(None))
+                             .values(revoked_at=utcnow())).rowcount
         db.delete(user)
-        audit(db, "cli", "user.delete", f"user/{email}")
-    print(f"deleted {email} and their sessions; API tokens they created are not revoked, check them in Settings")
+        audit(db, "cli", "user.delete", f"user/{email}", tokens_revoked=revoked)
+    print(f"deleted {email}, their sessions and {revoked} API token(s) they created")
     return 0
 
 

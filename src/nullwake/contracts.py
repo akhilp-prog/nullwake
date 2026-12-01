@@ -21,6 +21,8 @@ Example DataContract::
 from __future__ import annotations
 
 import hashlib
+import json
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -100,7 +102,8 @@ def _req(obj: dict, key: str, where: str, kind=str):
 
 def _num(obj: dict, key: str, where: str, default, low=0, high=None, integer=True):
     value = obj.get(key, default)
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or (integer and not float(value).is_integer()):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+            or (integer and not float(value).is_integer()):
         raise ContractError(f"{where}.{key}: expected a {'whole ' if integer else ''}number")
     if value < low or (high is not None and value > high):
         raise ContractError(f"{where}.{key}: must be between {low} and {high if high is not None else 'any'}")
@@ -287,9 +290,25 @@ def parse_contract(doc: dict, where: str, source_yaml: str, connection_types: di
     names = [m.name for m in monitors]
     if len(set(names)) != len(names):
         raise ContractError(f"{where}: duplicate check names")
+    if len(json.dumps(spec, default=str)) > MAX_SPEC_BYTES:
+        raise ContractError(f"{where}.spec: too large (over {MAX_SPEC_BYTES // 1000} kB)")
     return ContractDef(name=name, owner=str(meta.get("owner", ""))[:254],
                        description=str(meta.get("description", ""))[:2000], connection=connection,
                        dataset=dataset, spec=spec, source_yaml=source_yaml, monitors=monitors)
+
+
+class _NoAliasLoader(yaml.SafeLoader):
+    """safe_load without anchors and aliases: an alias is cheap to parse but is written out in full when the contract
+    is stored, so a few hundred bytes could become megabytes that every page load then reads."""
+
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.events.AliasEvent):
+            event = self.peek_event()
+            raise yaml.YAMLError(f"YAML anchors and aliases are not supported (line {event.start_mark.line + 1})")
+        return super().compose_node(parent, index)
+
+
+MAX_SPEC_BYTES = 256_000
 
 
 def load_documents(paths: list[str | Path]) -> list[tuple[str, dict, str]]:
@@ -307,7 +326,7 @@ def load_documents(paths: list[str | Path]) -> list[tuple[str, dict, str]]:
         chunks = [c for c in re.split(r"(?m)^---\s*$", text) if c.strip()]
         for i, chunk in enumerate(chunks):
             try:
-                doc = yaml.safe_load(chunk)
+                doc = yaml.load(chunk, Loader=_NoAliasLoader)  # noqa: S506 - SafeLoader subclass
             except yaml.YAMLError as exc:
                 raise ContractError(f"{f} (document {i + 1}): invalid YAML: {exc}") from None
             if not isinstance(doc, dict):

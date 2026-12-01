@@ -29,16 +29,22 @@ def sign(secret: str, timestamp: str, body: bytes) -> str:
     return "sha256=" + hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
 
 
+def _mrkdwn(value) -> str:
+    """Slack treats <, > and & as control characters (mentions such as <!channel>, links such as <url|label>), so
+    every value from a contract or the warehouse is escaped; only the incident link below is live markup."""
+    return str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def slack_body(payload: dict) -> dict:
     inc = payload["incident"]
     icon = ":white_check_mark:" if payload["event"] == "resolved" else (
         ":rotating_light:" if inc["severity"] == "critical" else ":warning:")
     verb = "Resolved" if payload["event"] == "resolved" else f"{inc['severity'].title()} incident"
     link = f"<{inc['url']}|#{inc['id']}>" if inc.get("url") else f"#{inc['id']}"
-    lines = [f"{icon} *{verb}* {link}: {inc['check']}", inc["message"]]
-    meta = [f"dataset `{inc['dataset']}`"]
+    lines = [f"{icon} *{verb}* {link}: {_mrkdwn(inc['check'])}", _mrkdwn(inc["message"])]
+    meta = [f"dataset `{_mrkdwn(inc['dataset']).replace('`', '')}`"]
     if inc.get("owner"):
-        meta.append(f"owner {inc['owner']}")
+        meta.append(f"owner {_mrkdwn(inc['owner'])}")
     lines.append(" · ".join(meta))
     text = "\n".join(lines)
     return {"text": text, "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": text}}]}
@@ -87,7 +93,12 @@ def deliver_due(session: Session, client: httpx.Client, limit: int = 20) -> tupl
                                                              "nullwake.alert.event": d.event,
                                                              "nullwake.alert.attempt": d.attempts}) as sp:
                 try:
-                    send(d, client)
+                    try:
+                        send(d, client)
+                    except DeliveryError:
+                        raise
+                    except Exception as exc:  # noqa: BLE001 - e.g. httpx.InvalidURL: fail this delivery, not the batch
+                        raise DeliveryError(exc.__class__.__name__) from None
                 except DeliveryError as exc:
                     sp.fail(str(exc)[:120])
                     raise

@@ -10,7 +10,7 @@ from datetime import timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session as DBSession
 
 from .models import ROLES, ApiToken, LoginAttempt, Session, User, utcnow
@@ -60,11 +60,12 @@ def upsert_user(db: DBSession, email: str, role: str, password: str, name: str =
         if name:
             user.name = name
         db.execute(delete(Session).where(Session.user_id == user.id))
-        # Tokens this person created may not outrank them: a demoted admin's admin tokens are revoked with the change.
-        above = [r for r in ROLES if ROLE_RANK[r] > ROLE_RANK[role]]
-        if above:
-            db.execute(update(ApiToken).where(ApiToken.created_by == email, ApiToken.role.in_(above),
-                                              ApiToken.revoked_at.is_(None)).values(revoked_at=utcnow()))
+    # Tokens this person created may not outrank them: a demoted admin's admin tokens are revoked with the change.
+    # This also covers re-creating an account that was deleted and its tokens somehow kept.
+    above = [r for r in ROLES if ROLE_RANK[r] > ROLE_RANK[role]]
+    if above:
+        db.execute(update(ApiToken).where(ApiToken.created_by == email, ApiToken.role.in_(above),
+                                          ApiToken.revoked_at.is_(None)).values(revoked_at=utcnow()))
     db.flush()
     return user
 
@@ -83,10 +84,15 @@ def verify_login(db: DBSession, email: str, password: str) -> User | None:
 
 
 def throttled(db: DBSession, keys: list[str]) -> bool:
+    """True when any key has reached its limit. Takes a per-key transaction lock first, so concurrent sign-ins for
+    the same account or address are checked one after another and cannot all read the same stale count; the lock is
+    released when the request's transaction ends, after its failure (if any) has been recorded."""
     since = utcnow() - THROTTLE_WINDOW
+    for key in sorted({k[:300] for k in keys}):
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"), {"k": key})
     db.execute(delete(LoginAttempt).where(LoginAttempt.at < since))
     for key in keys:
-        count = db.scalar(select(func.count()).select_from(LoginAttempt).where(LoginAttempt.key == key))
+        count = db.scalar(select(func.count()).select_from(LoginAttempt).where(LoginAttempt.key == key[:300]))
         if count >= THROTTLE_PER_KEY:
             return True
     return False

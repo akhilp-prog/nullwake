@@ -8,6 +8,7 @@ only lists the columns someone documented.
 from __future__ import annotations
 
 import json
+import math
 import re
 import sys
 from dataclasses import dataclass
@@ -122,7 +123,7 @@ def load_manifest(path: Path, three_part: bool, dialect: str = "postgres") -> li
         elif test == "unique_combination_of_columns" and isinstance(kwargs.get("combination_of_columns"), list):
             hints.unique_key = [str(c).lower() for c in kwargs["combination_of_columns"]]
         elif test == "accepted_values" and isinstance(column, str) and SIMPLE.match(column):
-            values = _literals(kwargs.get("values"), kwargs.get("quote", True))
+            values = _literals(kwargs.get("values"), kwargs.get("quote", True), dialect)
             if values:
                 hints.checks.append((f"accepted_values_{column.lower()}"[:60],
                                      f"select count(*) from {tables[target].sql_name} where {column} is not null "
@@ -144,8 +145,11 @@ def load_manifest(path: Path, three_part: bool, dialect: str = "postgres") -> li
     return list(tables.values())
 
 
-def _literals(values, quote) -> str | None:
-    """SQL list of accepted values, or None if any value is not a plain string or number."""
+def _literals(values, quote, dialect: str = "postgres") -> str | None:
+    """SQL list of accepted values, or None if any value is not a plain string or number.
+
+    Snowflake and BigQuery treat a backslash inside '...' as an escape character, so values with backslashes,
+    quotes or control characters are refused there rather than risk a literal that ends early."""
     if not isinstance(values, list) or not values or len(values) > 200:
         return None
     out = []
@@ -153,8 +157,12 @@ def _literals(values, quote) -> str | None:
         if isinstance(v, bool):
             return None
         if isinstance(v, (int, float)):
+            if not math.isfinite(v):
+                return None
             out.append(repr(v))
         elif isinstance(v, str) and quote is not False:
+            if dialect != "postgres" and re.search(r"[\\'\x00-\x1f]", v):
+                return None
             out.append("'" + v.replace("'", "''") + "'")
         elif isinstance(v, str) and re.fullmatch(r"-?\d+(\.\d+)?", v):
             out.append(v)
