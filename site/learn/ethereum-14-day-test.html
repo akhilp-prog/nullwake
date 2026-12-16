@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14 days of monitoring live Ethereum data in BigQuery: one real outage, 42 incidents, $1.88</title>
+<meta name="description" content="Results of a 14-day public test: Nullwake checked Google's public Ethereum datasets in BigQuery every 15 minutes. It caught a two-hour outage on 2 Dec, raised 39 volume warnings, found no missing or duplicate data, and read 308 GiB.">
+<link rel="canonical" href="https://nullwake.si/learn/ethereum-14-day-test">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-96.png" type="image/png" sizes="96x96">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<meta name="theme-color" content="#10162B">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Nullwake">
+<meta property="og:url" content="https://nullwake.si/learn/ethereum-14-day-test">
+<meta property="og:title" content="14 days of monitoring live Ethereum data in BigQuery">
+<meta property="og:description" content="One real outage, 42 incidents, no missing or duplicate data, 308 GiB read. Every number, chart and contract from the test.">
+<meta property="og:image" content="https://nullwake.si/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "TechArticle",
+ "headline": "14 days of monitoring live Ethereum data in BigQuery",
+ "description": "Results of a 14-day public test of Nullwake on Google's public Ethereum datasets in BigQuery.",
+ "datePublished": "2026-12-16",
+ "dateModified": "2026-12-16",
+ "url": "https://nullwake.si/learn/ethereum-14-day-test",
+ "image": "https://nullwake.si/img/og.png",
+ "author": {"@type": "Person", "name": "Akhil Pettem", "url": "https://www.linkedin.com/in/akhil-p-8bbab842a/"},
+ "publisher": {"@type": "Organization", "name": "Nullwake", "url": "https://nullwake.si/",
+   "logo": {"@type": "ImageObject", "url": "https://nullwake.si/img/logo.png"}}
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="hero hero-page">
+  <nav class="nav wrap" aria-label="Main">
+    <a class="logo" href="/" aria-label="Nullwake home"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="9" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="16" cy="16" r="3.4" fill="currentColor"/></svg>nullwake</a>
+    <ul>
+      <li><a href="/#how">How it works</a></li>
+      <li><a href="/security">Security</a></li>
+      <li><a href="/learn" aria-current="page">Learn</a></li>
+      <li><a href="/#pilot">Pilot</a></li>
+      <li><a href="/#about">About</a></li>
+    </ul>
+    <a class="nav-demo" href="https://app.nullwake.si/demo">Live demo</a>
+  </nav>
+  <div class="wrap page-head">
+    <p class="kicker"><a href="/learn">Learn</a> · Live test report</p>
+    <h1>14 days of watching live Ethereum data in BigQuery</h1>
+    <p class="lede">From 27 Nov to 11 Dec, Nullwake checked Google's public Ethereum datasets every 15 minutes. It caught one real outage, raised 39 volume warnings that turned out to be busy hours, found no missing or duplicate data, and read 308 GiB doing it.</p>
+    <p class="byline">By Akhil Pettem · 2026-12-16</p>
+  </div>
+</header>
+
+<main id="main" class="doc wrap">
+<nav class="toc" aria-label="On this page"><p>On this page</p><ol><li><a href="#summary">The numbers</a></li><li><a href="#outage">The 2 Dec outage</a></li><li><a href="#warnings">39 warnings, no broken data</a></li><li><a href="#integrity">What never failed</a></li><li><a href="#cost">What it cost</a></li><li><a href="#incidents">Every incident</a></li><li><a href="#contracts">The exact contracts</a></li><li><a href="#reproduce">Run it yourself</a></li></ol></nav>
+<article class="doc-body">
+
+<section id="summary">
+  <h2>The numbers</h2>
+  <p>The test watched three public tables: the community-run <code>crypto_ethereum.blocks</code> and <code>crypto_ethereum.transactions</code> (Blockchain ETL), and Google's own <code>goog_blockchain_ethereum_mainnet_us.blocks</code>. Ethereum adds a block about every 12 seconds, so the blocks tables grow by about 300 rows an hour and the transactions table by tens of thousands. Nothing in the test was simulated.</p>
+  <div class="tbl-wrap"><table class="tbl">
+    <tr><th>What</th><th class="n">Result</th></tr>
+    <tr><td>Checks</td><td class="n">12, every 15 minutes</td></tr>
+    <tr><td>Check runs</td><td class="n">15,979</td></tr>
+    <tr><td>Runs that failed</td><td class="n">132</td></tr>
+    <tr><td>Incidents opened (and closed by themselves)</td><td class="n">42: 3 critical, 39 warnings</td></tr>
+    <tr><td>Real outages</td><td class="n">1, on 2 Dec, about 2 hours</td></tr>
+    <tr><td>Missing, duplicate or mismatched rows found</td><td class="n">0 in 8,017 runs</td></tr>
+    <tr><td>BigQuery read</td><td class="n">308 GiB in 16,049 queries</td></tr>
+  </table></div>
+  <p>Raw export of every run, incident and incident event is kept outside Nullwake's 30-day history, so these numbers can still be checked after the database prunes them.</p>
+</section>
+
+<section id="outage">
+  <h2>The 2 Dec outage</h2>
+  <p>Shortly after 15:15 UTC on 2 Dec, new rows stopped arriving in all three tables at once: Google's dataset and the community one. Ethereum itself did not stop. When data came back, it covered the missing period, so the chain kept producing blocks the whole time; only the copies people query in BigQuery stood still.</p>
+  <figure class="chart"><svg viewBox="0 0 720 230" role="img" aria-labelledby="fresh-t fresh-d"><title id="fresh-t">Freshness lag per hour, 27 Nov to 11 Dec</title><desc id="fresh-d">Largest lag seen in each hour for three tables. Near zero for the whole test except 2 Dec, when all three rose to about two hours.</desc><line class="grid" x1="52" x2="708" y1="200.0" y2="200.0"/><text class="ylab" x="46" y="204.0">0 min</text><line class="grid" x1="52" x2="708" y1="160.1" y2="160.1"/><text class="ylab" x="46" y="164.1">30 min</text><line class="grid" x1="52" x2="708" y1="120.3" y2="120.3"/><text class="ylab" x="46" y="124.3">60 min</text><line class="grid" x1="52" x2="708" y1="80.4" y2="80.4"/><text class="ylab" x="46" y="84.4">90 min</text><line class="grid" x1="52" x2="708" y1="40.6" y2="40.6"/><text class="ylab" x="46" y="44.6">120 min</text><line class="tick" x1="67.6" x2="67.6" y1="200" y2="204"/><text class="xlab" x="67.6" y="222">28 Nov</text><line class="tick" x1="161.3" x2="161.3" y1="200" y2="204"/><text class="xlab" x="161.3" y="222">30 Nov</text><line class="tick" x1="255.0" x2="255.0" y1="200" y2="204"/><text class="xlab" x="255.0" y="222">2 Dec</text><line class="tick" x1="348.8" x2="348.8" y1="200" y2="204"/><text class="xlab" x="348.8" y="222">4 Dec</text><line class="tick" x1="442.5" x2="442.5" y1="200" y2="204"/><text class="xlab" x="442.5" y="222">6 Dec</text><line class="tick" x1="536.2" x2="536.2" y1="200" y2="204"/><text class="xlab" x="536.2" y="222">8 Dec</text><line class="tick" x1="629.9" x2="629.9" y1="200" y2="204"/><text class="xlab" x="629.9" y="222">10 Dec</text><line class="limit" x1="52" x2="708" y1="160.1" y2="160.1"/><text class="limlab" x="704" y="155.1">30-minute limit</text><path class="s1" d="M53.0,200.0L54.9,200.0L56.9,200.0L58.8,200.0L60.8,200.0L62.7,200.0L64.7,200.0L66.6,200.0L68.6,200.0L70.5,200.0L72.5,200.0L74.5,200.0L76.4,200.0L78.4,200.0L80.3,200.0L82.3,200.0L84.2,200.0L86.2,200.0L88.1,200.0L90.1,200.0L92.0,200.0L94.0,200.0L95.9,200.0L97.9,200.0L99.8,200.0L101.8,200.0L103.7,200.0L105.7,200.0L107.6,200.0L109.6,200.0L111.5,200.0L113.5,200.0L115.5,200.0L117.4,200.0L119.4,200.0L121.3,200.0L123.3,200.0L125.2,200.0L127.2,200.0L129.1,200.0L131.1,200.0L133.0,200.0L135.0,200.0L136.9,200.0L138.9,200.0L140.8,200.0L142.8,200.0L144.7,200.0L146.7,200.0L148.6,200.0L150.6,200.0L152.5,200.0L154.5,200.0L156.5,200.0L158.4,200.0L160.4,200.0L162.3,200.0L164.3,200.0L166.2,200.0L168.2,200.0L170.1,200.0L172.1,200.0L174.0,200.0L176.0,200.0L177.9,200.0L179.9,200.0L181.8,200.0L183.8,200.0L185.7,200.0L187.7,200.0L189.6,200.0L191.6,200.0L193.5,200.0L195.5,200.0L197.5,200.0L199.4,200.0L201.4,200.0L203.3,200.0L205.3,200.0L207.2,200.0L209.2,200.0L211.1,200.0L213.1,200.0L215.0,200.0L217.0,200.0L218.9,200.0L220.9,200.0L222.8,200.0L224.8,200.0L226.7,200.0L228.7,200.0L230.6,200.0L232.6,200.0L234.5,200.0L236.5,200.0L238.5,200.0L240.4,200.0L242.4,200.0L244.3,200.0L246.3,200.0L248.2,200.0L250.2,200.0L252.1,200.0L254.1,200.0L256.0,200.0L258.0,200.0L259.9,200.0L261.9,200.0L263.8,200.0L265.8,200.0L267.7,200.0L269.7,200.0L271.6,200.0L273.6,200.0L275.5,200.0L277.5,200.0L279.5,200.0L281.4,200.0L283.4,200.0L285.3,157.5L287.3,77.8L289.2,36.6L291.2,200.0L293.1,200.0L295.1,200.0L297.0,200.0L299.0,200.0L300.9,200.0L302.9,200.0L304.8,200.0L306.8,200.0L308.7,200.0L310.7,200.0L312.6,200.0L314.6,200.0L316.5,200.0L318.5,200.0L320.5,200.0L322.4,200.0L324.4,200.0L326.3,200.0L328.3,200.0L330.2,200.0L332.2,200.0L334.1,200.0L336.1,200.0L338.0,200.0L340.0,200.0L341.9,200.0L343.9,200.0L345.8,200.0L347.8,200.0L349.7,200.0L351.7,200.0L353.6,200.0L355.6,200.0L357.5,200.0L359.5,200.0L361.5,200.0L363.4,200.0L365.4,200.0L367.3,200.0L369.3,200.0L371.2,200.0L373.2,200.0L375.1,200.0L377.1,200.0L379.0,200.0L381.0,200.0L382.9,200.0L384.9,200.0L386.8,200.0L388.8,200.0L390.7,200.0L392.7,200.0L394.6,200.0L396.6,200.0L398.5,200.0L400.5,200.0L402.5,200.0L404.4,200.0L406.4,200.0L408.3,200.0L410.3,200.0L412.2,200.0L414.2,200.0L416.1,200.0L418.1,200.0L420.0,200.0L422.0,200.0L423.9,200.0L425.9,200.0L427.8,200.0L429.8,200.0L431.7,200.0L433.7,200.0L435.6,200.0L437.6,200.0L439.5,200.0L441.5,200.0L443.5,200.0L445.4,200.0L447.4,200.0L449.3,200.0L451.3,200.0L453.2,200.0L455.2,200.0L457.1,200.0L459.1,200.0L461.0,200.0L463.0,200.0L464.9,200.0L466.9,200.0L468.8,200.0L470.8,200.0L472.7,200.0L474.7,200.0L476.6,200.0L478.6,200.0L480.5,200.0L482.5,200.0L484.5,200.0L486.4,200.0L488.4,200.0L490.3,200.0L492.3,200.0L494.2,200.0L496.2,200.0L498.1,200.0L500.1,200.0L502.0,200.0L504.0,200.0L505.9,200.0L507.9,200.0L509.8,200.0L511.8,200.0L513.7,200.0L515.7,200.0L517.6,200.0L519.6,200.0L521.5,200.0L523.5,200.0L525.5,200.0L527.4,200.0L529.4,200.0L531.3,200.0L533.3,200.0L535.2,200.0L537.2,200.0L539.1,200.0L541.1,200.0L543.0,200.0L545.0,200.0L546.9,200.0L548.9,200.0L550.8,200.0L552.8,200.0L554.7,200.0L556.7,200.0L558.6,200.0L560.6,200.0L562.5,200.0L564.5,200.0L566.5,200.0L568.4,200.0L570.4,200.0L572.3,200.0L574.3,200.0L576.2,200.0L578.2,200.0L580.1,200.0L582.1,200.0L584.0,200.0L586.0,200.0L587.9,200.0L589.9,200.0L591.8,200.0L593.8,200.0L595.7,200.0L597.7,200.0L599.6,200.0L601.6,200.0L603.5,200.0L605.5,200.0L607.5,200.0L609.4,200.0L611.4,200.0L613.3,200.0L615.3,200.0L617.2,200.0L619.2,200.0L621.1,200.0L623.1,200.0L625.0,200.0L627.0,200.0L628.9,200.0L630.9,200.0L632.8,200.0L634.8,200.0L636.7,200.0L638.7,200.0L640.6,200.0L642.6,200.0L644.5,200.0L646.5,200.0L648.5,200.0L650.4,200.0L652.4,200.0L654.3,200.0L656.3,200.0L658.2,200.0L660.2,200.0L662.1,200.0L664.1,200.0L666.0,200.0L668.0,200.0L669.9,200.0L671.9,200.0L673.8,200.0L675.8,200.0L677.7,200.0L679.7,200.0L681.6,200.0L683.6,200.0L685.5,200.0L687.5,200.0L689.5,200.0L691.4,200.0L693.4,200.0L695.3,200.0L697.3,200.0L699.2,200.0L701.2,200.0L703.1,200.0L705.1,200.0L707.0,200.0"/><path class="s2" d="M53.0,200.0L54.9,200.0L56.9,200.0L58.8,200.0L60.8,200.0L62.7,200.0L64.7,200.0L66.6,200.0L68.6,200.0L70.5,200.0L72.5,200.0L74.5,200.0L76.4,200.0L78.4,200.0L80.3,200.0L82.3,200.0L84.2,200.0L86.2,200.0L88.1,200.0L90.1,200.0L92.0,200.0L94.0,200.0L95.9,200.0L97.9,200.0L99.8,200.0L101.8,200.0L103.7,200.0L105.7,200.0L107.6,200.0L109.6,200.0L111.5,200.0L113.5,200.0L115.5,200.0L117.4,200.0L119.4,200.0L121.3,200.0L123.3,200.0L125.2,200.0L127.2,200.0L129.1,200.0L131.1,200.0L133.0,200.0L135.0,200.0L136.9,200.0L138.9,200.0L140.8,200.0L142.8,200.0L144.7,200.0L146.7,200.0L148.6,200.0L150.6,200.0L152.5,200.0L154.5,200.0L156.5,200.0L158.4,200.0L160.4,200.0L162.3,200.0L164.3,200.0L166.2,200.0L168.2,200.0L170.1,200.0L172.1,200.0L174.0,200.0L176.0,200.0L177.9,200.0L179.9,200.0L181.8,200.0L183.8,200.0L185.7,200.0L187.7,200.0L189.6,200.0L191.6,200.0L193.5,200.0L195.5,200.0L197.5,200.0L199.4,200.0L201.4,200.0L203.3,200.0L205.3,200.0L207.2,200.0L209.2,200.0L211.1,200.0L213.1,200.0L215.0,200.0L217.0,200.0L218.9,200.0L220.9,200.0L222.8,200.0L224.8,200.0L226.7,200.0L228.7,200.0L230.6,200.0L232.6,200.0L234.5,200.0L236.5,200.0L238.5,200.0L240.4,200.0L242.4,200.0L244.3,200.0L246.3,200.0L248.2,200.0L250.2,200.0L252.1,200.0L254.1,200.0L256.0,200.0L258.0,200.0L259.9,200.0L261.9,200.0L263.8,200.0L265.8,200.0L267.7,200.0L269.7,200.0L271.6,200.0L273.6,200.0L275.5,200.0L277.5,200.0L279.5,200.0L281.4,200.0L283.4,200.0L285.3,154.8L287.3,73.8L289.2,33.9L291.2,200.0L293.1,200.0L295.1,200.0L297.0,200.0L299.0,200.0L300.9,200.0L302.9,200.0L304.8,200.0L306.8,200.0L308.7,200.0L310.7,200.0L312.6,200.0L314.6,200.0L316.5,200.0L318.5,200.0L320.5,200.0L322.4,200.0L324.4,200.0L326.3,200.0L328.3,200.0L330.2,200.0L332.2,200.0L334.1,200.0L336.1,200.0L338.0,200.0L340.0,200.0L341.9,200.0L343.9,200.0L345.8,200.0L347.8,200.0L349.7,200.0L351.7,200.0L353.6,200.0L355.6,200.0L357.5,200.0L359.5,200.0L361.5,200.0L363.4,200.0L365.4,200.0L367.3,200.0L369.3,200.0L371.2,200.0L373.2,200.0L375.1,200.0L377.1,200.0L379.0,200.0L381.0,200.0L382.9,200.0L384.9,200.0L386.8,200.0L388.8,200.0L390.7,200.0L392.7,200.0L394.6,200.0L396.6,200.0L398.5,200.0L400.5,200.0L402.5,200.0L404.4,200.0L406.4,200.0L408.3,200.0L410.3,200.0L412.2,200.0L414.2,200.0L416.1,200.0L418.1,200.0L420.0,200.0L422.0,200.0L423.9,200.0L425.9,200.0L427.8,200.0L429.8,200.0L431.7,200.0L433.7,200.0L435.6,200.0L437.6,200.0L439.5,200.0L441.5,200.0L443.5,200.0L445.4,200.0L447.4,200.0L449.3,200.0L451.3,200.0L453.2,200.0L455.2,200.0L457.1,200.0L459.1,200.0L461.0,200.0L463.0,200.0L464.9,200.0L466.9,200.0L468.8,200.0L470.8,200.0L472.7,200.0L474.7,200.0L476.6,200.0L478.6,200.0L480.5,200.0L482.5,200.0L484.5,200.0L486.4,200.0L488.4,200.0L490.3,200.0L492.3,200.0L494.2,200.0L496.2,200.0L498.1,200.0L500.1,200.0L502.0,200.0L504.0,200.0L505.9,200.0L507.9,200.0L509.8,200.0L511.8,200.0L513.7,200.0L515.7,200.0L517.6,200.0L519.6,200.0L521.5,200.0L523.5,200.0L525.5,200.0L527.4,200.0L529.4,200.0L531.3,200.0L533.3,200.0L535.2,200.0L537.2,200.0L539.1,200.0L541.1,200.0L543.0,200.0L545.0,200.0L546.9,200.0L548.9,200.0L550.8,200.0L552.8,200.0L554.7,200.0L556.7,200.0L558.6,200.0L560.6,200.0L562.5,200.0L564.5,200.0L566.5,200.0L568.4,200.0L570.4,200.0L572.3,200.0L574.3,200.0L576.2,200.0L578.2,200.0L580.1,200.0L582.1,200.0L584.0,200.0L586.0,200.0L587.9,200.0L589.9,200.0L591.8,200.0L593.8,200.0L595.7,200.0L597.7,200.0L599.6,200.0L601.6,200.0L603.5,200.0L605.5,200.0L607.5,200.0L609.4,200.0L611.4,200.0L613.3,200.0L615.3,200.0L617.2,200.0L619.2,200.0L621.1,200.0L623.1,200.0L625.0,200.0L627.0,200.0L628.9,200.0L630.9,200.0L632.8,200.0L634.8,200.0L636.7,200.0L638.7,200.0L640.6,200.0L642.6,200.0L644.5,200.0L646.5,200.0L648.5,200.0L650.4,200.0L652.4,200.0L654.3,200.0L656.3,200.0L658.2,200.0L660.2,200.0L662.1,200.0L664.1,200.0L666.0,200.0L668.0,200.0L669.9,200.0L671.9,200.0L673.8,200.0L675.8,200.0L677.7,200.0L679.7,200.0L681.6,200.0L683.6,200.0L685.5,200.0L687.5,200.0L689.5,200.0L691.4,200.0L693.4,200.0L695.3,200.0L697.3,200.0L699.2,200.0L701.2,200.0L703.1,200.0L705.1,200.0L707.0,200.0"/><path class="s3" d="M53.0,200.0L54.9,200.0L56.9,200.0L58.8,200.0L60.8,200.0L62.7,200.0L64.7,200.0L66.6,200.0L68.6,200.0L70.5,200.0L72.5,200.0L74.5,200.0L76.4,200.0L78.4,200.0L80.3,200.0L82.3,200.0L84.2,200.0L86.2,200.0L88.1,200.0L90.1,200.0L92.0,200.0L94.0,200.0L95.9,200.0L97.9,200.0L99.8,200.0L101.8,200.0L103.7,200.0L105.7,200.0L107.6,200.0L109.6,200.0L111.5,200.0L113.5,200.0L115.5,200.0L117.4,200.0L119.4,200.0L121.3,200.0L123.3,200.0L125.2,200.0L127.2,200.0L129.1,200.0L131.1,200.0L133.0,200.0L135.0,200.0L136.9,200.0L138.9,200.0L140.8,200.0L142.8,200.0L144.7,200.0L146.7,200.0L148.6,200.0L150.6,200.0L152.5,200.0L154.5,200.0L156.5,200.0L158.4,200.0L160.4,200.0L162.3,200.0L164.3,200.0L166.2,200.0L168.2,200.0L170.1,200.0L172.1,200.0L174.0,200.0L176.0,200.0L177.9,200.0L179.9,200.0L181.8,200.0L183.8,200.0L185.7,200.0L187.7,200.0L189.6,200.0L191.6,200.0L193.5,200.0L195.5,200.0L197.5,200.0L199.4,200.0L201.4,200.0L203.3,200.0L205.3,200.0L207.2,200.0L209.2,200.0L211.1,200.0L213.1,200.0L215.0,200.0L217.0,200.0L218.9,200.0L220.9,200.0L222.8,200.0L224.8,200.0L226.7,200.0L228.7,200.0L230.6,200.0L232.6,200.0L234.5,200.0L236.5,200.0L238.5,200.0L240.4,200.0L242.4,200.0L244.3,200.0L246.3,200.0L248.2,200.0L250.2,200.0L252.1,200.0L254.1,200.0L256.0,200.0L258.0,200.0L259.9,200.0L261.9,200.0L263.8,200.0L265.8,200.0L267.7,200.0L269.7,200.0L271.6,200.0L273.6,200.0L275.5,200.0L277.5,200.0L279.5,200.0L281.4,200.0L283.4,200.0L285.3,156.2L287.3,75.1L289.2,35.3L291.2,200.0L293.1,200.0L295.1,200.0L297.0,200.0L299.0,200.0L300.9,200.0L302.9,200.0L304.8,200.0L306.8,200.0L308.7,200.0L310.7,200.0L312.6,200.0L314.6,200.0L316.5,200.0L318.5,200.0L320.5,200.0L322.4,200.0L324.4,200.0L326.3,200.0L328.3,200.0L330.2,200.0L332.2,200.0L334.1,200.0L336.1,200.0L338.0,200.0L340.0,200.0L341.9,200.0L343.9,200.0L345.8,200.0L347.8,200.0L349.7,200.0L351.7,200.0L353.6,200.0L355.6,200.0L357.5,200.0L359.5,200.0L361.5,200.0L363.4,200.0L365.4,200.0L367.3,200.0L369.3,200.0L371.2,200.0L373.2,200.0L375.1,200.0L377.1,200.0L379.0,200.0L381.0,200.0L382.9,200.0L384.9,200.0L386.8,200.0L388.8,200.0L390.7,200.0L392.7,200.0L394.6,200.0L396.6,200.0L398.5,200.0L400.5,200.0L402.5,200.0L404.4,200.0L406.4,200.0L408.3,200.0L410.3,200.0L412.2,200.0L414.2,200.0L416.1,200.0L418.1,200.0L420.0,200.0L422.0,200.0L423.9,200.0L425.9,200.0L427.8,200.0L429.8,200.0L431.7,200.0L433.7,200.0L435.6,200.0L437.6,200.0L439.5,200.0L441.5,200.0L443.5,200.0L445.4,200.0L447.4,200.0L449.3,200.0L451.3,200.0L453.2,200.0L455.2,200.0L457.1,200.0L459.1,200.0L461.0,200.0L463.0,200.0L464.9,200.0L466.9,200.0L468.8,200.0L470.8,200.0L472.7,200.0L474.7,200.0L476.6,200.0L478.6,200.0L480.5,200.0L482.5,200.0L484.5,200.0L486.4,200.0L488.4,200.0L490.3,200.0L492.3,200.0L494.2,200.0L496.2,200.0L498.1,200.0L500.1,200.0L502.0,200.0L504.0,200.0L505.9,200.0L507.9,200.0L509.8,200.0L511.8,200.0L513.7,200.0L515.7,200.0L517.6,200.0L519.6,200.0L521.5,200.0L523.5,200.0L525.5,200.0L527.4,200.0L529.4,200.0L531.3,200.0L533.3,200.0L535.2,200.0L537.2,200.0L539.1,200.0L541.1,200.0L543.0,200.0L545.0,200.0L546.9,200.0L548.9,200.0L550.8,200.0L552.8,200.0L554.7,200.0L556.7,200.0L558.6,200.0L560.6,200.0L562.5,200.0L564.5,200.0L566.5,200.0L568.4,200.0L570.4,200.0L572.3,200.0L574.3,200.0L576.2,200.0L578.2,200.0L580.1,200.0L582.1,200.0L584.0,200.0L586.0,200.0L587.9,200.0L589.9,200.0L591.8,200.0L593.8,200.0L595.7,200.0L597.7,200.0L599.6,200.0L601.6,200.0L603.5,200.0L605.5,200.0L607.5,200.0L609.4,200.0L611.4,200.0L613.3,200.0L615.3,200.0L617.2,200.0L619.2,200.0L621.1,200.0L623.1,200.0L625.0,200.0L627.0,200.0L628.9,200.0L630.9,200.0L632.8,200.0L634.8,200.0L636.7,200.0L638.7,200.0L640.6,200.0L642.6,200.0L644.5,200.0L646.5,200.0L648.5,200.0L650.4,200.0L652.4,200.0L654.3,200.0L656.3,200.0L658.2,200.0L660.2,200.0L662.1,200.0L664.1,200.0L666.0,200.0L668.0,200.0L669.9,200.0L671.9,200.0L673.8,200.0L675.8,200.0L677.7,200.0L679.7,200.0L681.6,200.0L683.6,200.0L685.5,200.0L687.5,200.0L689.5,200.0L691.4,200.0L693.4,200.0L695.3,200.0L697.3,200.0L699.2,200.0L701.2,200.0L703.1,200.0L705.1,200.0L707.0,200.0"/></svg><figcaption><span class="key k1">transactions</span><span class="key k2">blocks</span><span class="key k3">Google blocks</span> Largest lag seen in each hour, in minutes, checked every 15 minutes. Limits: 30 minutes, 45 for Google's dataset.</figcaption></figure>
+  <ul>
+    <li><b>15:32 UTC</b>: the blocks volume check opened the first incident: far fewer blocks in the last hour than usual.</li>
+    <li><b>15:48 to 16:04 UTC</b>: the three freshness checks crossed their limits (30, 30 and 45 minutes) and opened critical incidents. The transactions volume check placed 96% of the shortfall between 15:18 and 15:48 UTC.</li>
+    <li><b>At the worst point</b>: the largest lag seen was 125 minutes for blocks, 123 for transactions and 124 for Google's blocks. Transactions arriving fell to zero in the 16:00 hour.</li>
+    <li><b>17:34 to 17:36 UTC</b>: data came back and all three freshness incidents closed without anyone touching them.</li>
+    <li><b>The catch-up</b>: the volume check flagged the recovery as a backfill. 69,565 rows landed for one 20-minute window (16:44 to 17:04 UTC), far more than that window normally holds. The last related incident closed at 18:06 UTC.</li>
+  </ul>
+  <p class="note">The lesson is the one we keep coming back to: "the source is fine" and "my copy of the source is fine" are two different claims. Most dashboards read a copy. Check the copy.</p>
+</section>
+
+<section id="warnings">
+  <h2>39 warnings, no broken data</h2>
+  <p>Apart from the outage, every incident was a volume warning on the transactions table: more or fewer transactions in an hour than the check expected. None of them was a data problem. The integrity checks below passed on every run, including the hours with warnings, so the rows were there and correct; the network was simply busier or quieter than usual.</p>
+  <figure class="chart"><svg viewBox="0 0 720 230" role="img" aria-labelledby="vol-t vol-d"><title id="vol-t">Transactions per hour, 27 Nov to 11 Dec</title><desc id="vol-d">Rows in the last hour, averaged over the four checks in each hour. Usually between about 45,000 and 130,000, with a daily rhythm; it drops toward zero on 2 Dec.</desc><line class="grid" x1="52" x2="708" y1="200.0" y2="200.0"/><text class="ylab" x="46" y="204.0">0k</text><line class="grid" x1="52" x2="708" y1="146.9" y2="146.9"/><text class="ylab" x="46" y="150.9">40k</text><line class="grid" x1="52" x2="708" y1="93.7" y2="93.7"/><text class="ylab" x="46" y="97.7">80k</text><line class="grid" x1="52" x2="708" y1="40.6" y2="40.6"/><text class="ylab" x="46" y="44.6">120k</text><line class="tick" x1="67.6" x2="67.6" y1="200" y2="204"/><text class="xlab" x="67.6" y="222">28 Nov</text><line class="tick" x1="161.3" x2="161.3" y1="200" y2="204"/><text class="xlab" x="161.3" y="222">30 Nov</text><line class="tick" x1="255.0" x2="255.0" y1="200" y2="204"/><text class="xlab" x="255.0" y="222">2 Dec</text><line class="tick" x1="348.8" x2="348.8" y1="200" y2="204"/><text class="xlab" x="348.8" y="222">4 Dec</text><line class="tick" x1="442.5" x2="442.5" y1="200" y2="204"/><text class="xlab" x="442.5" y="222">6 Dec</text><line class="tick" x1="536.2" x2="536.2" y1="200" y2="204"/><text class="xlab" x="536.2" y="222">8 Dec</text><line class="tick" x1="629.9" x2="629.9" y1="200" y2="204"/><text class="xlab" x="629.9" y="222">10 Dec</text><path class="s1" d="M53.0,40.3L54.9,44.4L56.9,71.5L58.8,72.8L60.8,78.9L62.7,78.3L64.7,75.9L66.6,73.6L68.6,86.3L70.5,97.8L72.5,98.5L74.5,100.9L76.4,109.8L78.4,108.9L80.3,103.7L82.3,100.8L84.2,101.1L86.2,98.3L88.1,91.0L90.1,89.2L92.0,84.3L94.0,82.2L95.9,77.0L97.9,72.9L99.8,81.4L101.8,75.8L103.7,81.6L105.7,91.0L107.6,96.7L109.6,98.4L111.5,105.1L113.5,101.7L115.5,109.5L117.4,116.3L119.4,121.6L121.3,134.7L123.3,139.1L125.2,139.9L127.2,131.9L129.1,129.1L131.1,124.7L133.0,118.7L135.0,117.7L136.9,114.4L138.9,110.3L140.8,104.5L142.8,99.8L144.7,104.4L146.7,104.1L148.6,103.2L150.6,95.1L152.5,83.9L154.5,85.1L156.5,103.0L158.4,105.6L160.4,103.7L162.3,95.8L164.3,93.8L166.2,107.8L168.2,111.7L170.1,114.9L172.1,123.2L174.0,123.3L176.0,121.1L177.9,113.3L179.9,102.8L181.8,97.6L183.8,96.4L185.7,84.3L187.7,76.8L189.6,75.4L191.6,75.7L193.5,40.9L195.5,76.7L197.5,74.0L199.4,77.2L201.4,80.7L203.3,90.3L205.3,95.3L207.2,97.5L209.2,94.9L211.1,92.3L213.1,69.5L215.0,82.9L217.0,99.7L218.9,103.7L220.9,100.4L222.8,96.1L224.8,90.3L226.7,80.5L228.7,76.9L230.6,77.5L232.6,77.0L234.5,75.6L236.5,74.1L238.5,73.0L240.4,53.5L242.4,58.7L244.3,73.6L246.3,80.4L248.2,80.7L250.2,82.2L252.1,84.9L254.1,96.1L256.0,95.6L258.0,75.7L259.9,17.8L261.9,83.1L263.8,74.5L265.8,97.3L267.7,89.0L269.7,93.1L271.6,87.4L273.6,77.1L275.5,77.1L277.5,71.3L279.5,72.0L281.4,67.5L283.4,63.1L285.3,96.5L287.3,193.5L289.2,115.9L291.2,80.6L293.1,85.9L295.1,88.4L297.0,93.3L299.0,94.8L300.9,95.5L302.9,102.3L304.8,102.9L306.8,67.1L308.7,98.8L310.7,106.0L312.6,108.2L314.6,96.6L316.5,91.1L318.5,89.0L320.5,88.7L322.4,85.5L324.4,70.7L326.3,75.3L328.3,71.1L330.2,67.7L332.2,69.7L334.1,39.0L336.1,61.7L338.0,70.6L340.0,73.8L341.9,76.8L343.9,85.2L345.8,83.8L347.8,87.5L349.7,95.6L351.7,93.3L353.6,94.0L355.6,82.8L357.5,57.9L359.5,97.9L361.5,97.7L363.4,95.4L365.4,89.7L367.3,86.8L369.3,81.9L371.2,82.2L373.2,76.6L375.1,70.6L377.1,72.2L379.0,64.6L381.0,40.3L382.9,56.6L384.9,76.3L386.8,64.2L388.8,74.2L390.7,77.3L392.7,83.0L394.6,107.8L396.6,93.4L398.5,94.2L400.5,97.3L402.5,88.2L404.4,85.9L406.4,93.2L408.3,90.0L410.3,89.9L412.2,86.7L414.2,84.8L416.1,93.2L418.1,91.4L420.0,87.2L422.0,100.2L423.9,80.2L425.9,80.1L427.8,80.7L429.8,82.9L431.7,80.9L433.7,81.9L435.6,41.0L437.6,84.8L439.5,89.1L441.5,91.8L443.5,94.3L445.4,82.5L447.4,101.1L449.3,106.1L451.3,107.1L453.2,110.6L455.2,108.2L457.1,99.5L459.1,99.6L461.0,81.4L463.0,94.8L464.9,93.8L466.9,97.3L468.8,91.0L470.8,86.8L472.7,86.3L474.7,89.9L476.6,87.6L478.6,87.5L480.5,89.1L482.5,51.9L484.5,87.3L486.4,100.5L488.4,106.3L490.3,104.2L492.3,100.8L494.2,102.9L496.2,107.4L498.1,108.5L500.1,110.0L502.0,108.2L504.0,100.3L505.9,90.5L507.9,87.3L509.8,82.8L511.8,75.7L513.7,79.3L515.7,73.4L517.6,71.5L519.6,59.1L521.5,32.8L523.5,73.3L525.5,76.4L527.4,79.2L529.4,81.3L531.3,91.5L533.3,106.9L535.2,103.7L537.2,109.8L539.1,57.0L541.1,89.3L543.0,108.1L545.0,112.7L546.9,111.7L548.9,108.5L550.8,107.7L552.8,104.5L554.7,98.1L556.7,97.3L558.6,92.2L560.6,90.8L562.5,84.9L564.5,83.0L566.5,74.2L568.4,42.1L570.4,50.7L572.3,72.0L574.3,75.3L576.2,82.6L578.2,86.1L580.1,83.8L582.1,102.5L584.0,106.5L586.0,59.3L587.9,77.7L589.9,98.9L591.8,102.5L593.8,101.2L595.7,95.3L597.7,79.5L599.6,91.3L601.6,84.6L603.5,84.4L605.5,82.5L607.5,84.3L609.4,83.2L611.4,83.2L613.3,81.2L615.3,42.8L617.2,70.1L619.2,78.0L621.1,83.0L623.1,88.5L625.0,87.4L627.0,87.9L628.9,100.2L630.9,107.9L632.8,68.2L634.8,75.6L636.7,108.1L638.7,102.0L640.6,110.4L642.6,100.1L644.5,98.5L646.5,92.4L648.5,94.0L650.4,94.4L652.4,96.0L654.3,89.6L656.3,77.9L658.2,86.9L660.2,80.4L662.1,48.1L664.1,59.7L666.0,86.0L668.0,85.4L669.9,90.6L671.9,92.4L673.8,98.8L675.8,105.9L677.7,109.7L679.7,74.0L681.6,101.2L683.6,114.3L685.5,111.1L687.5,102.3L689.5,108.0L691.4,103.1L693.4,94.6L695.3,87.5L697.3,85.6L699.2,87.2L701.2,80.0L703.1,83.0L705.1,84.8L707.0,82.5"/></svg><figcaption>Ethereum transactions counted in the last hour, averaged over each hour's four checks. The dip on 2 Dec is the outage; the rest is the network's own daily rhythm.</figcaption></figure>
+  <p>Two ways of judging "a normal hour" ran side by side on the same table:</p>
+  <ul>
+    <li><b>Compared with the last 24 hours</b> (40% tolerance): 17 incidents.</li>
+    <li><b>Compared with the same hour on the previous 7 days</b> (25% tolerance): 21 incidents. Its expected range is narrower, so it can catch smaller drops, but it also fires more on quiet weekend hours and on busy afternoons.</li>
+  </ul>
+  <p>Of the 36 warnings outside the outage, 22 started between 16:00 and 22:00 UTC, the busiest stretch of the day for Ethereum. The median one lasted 30 minutes and closed itself. For a real team these would be tuned rather than paged on: a wider tolerance for this table, or warning-level alerts that go to a channel instead of a person. That is why they were set as warnings and the freshness checks as critical.</p>
+</section>
+
+<section id="integrity">
+  <h2>What never failed</h2>
+  <p>Six checks looked for data that is wrong rather than late. Across 8,017 runs, not one failed:</p>
+  <ul class="ticks">
+    <li>No block number missing in the last 24 hours, and none loaded twice.</li>
+    <li>Every transaction a block says it holds is in the transactions table: the sum of <code>transaction_count</code> matched the row count for every 24-hour window.</li>
+    <li>Google's dataset and the community dataset agreed on the number of blocks, and the community copy never fell more than 150 blocks behind Google's.</li>
+    <li>The columns the contract relies on kept their names and types.</li>
+  </ul>
+  <p>A quiet result is still a result: two independent copies of the same chain stayed consistent for two weeks, and the one time they did not keep up, the freshness checks said so within their limits.</p>
+  <div class="tbl-wrap"><table class="tbl tbl-checks">
+    <tr><th>Check</th><th class="n">Runs</th><th class="n">Failed</th></tr>
+    <tr><td>Transactions: volume vs same hour<br><code>eth_transactions_same_hour.volume</code></td><td class="n">1,282</td><td class="n">59</td></tr><tr><td>Transactions: volume vs last 24 h<br><code>eth_transactions.volume</code></td><td class="n">1,336</td><td class="n">45</td></tr><tr><td>Blocks: hourly volume<br><code>eth_blocks.volume</code></td><td class="n">1,336</td><td class="n">8</td></tr><tr><td>Blocks: freshness<br><code>eth_blocks.freshness</code></td><td class="n">1,336</td><td class="n">7</td></tr><tr><td>Transactions: freshness<br><code>eth_transactions.freshness</code></td><td class="n">1,336</td><td class="n">7</td></tr><tr><td>Google blocks: freshness<br><code>eth_blocks_google.freshness</code></td><td class="n">1,336</td><td class="n">6</td></tr><tr><td>Blocks: no duplicate blocks<br><code>eth_blocks.check.no_duplicate_blocks_24h</code></td><td class="n">1,336</td><td class="n">0</td></tr><tr><td>Blocks: no missing block numbers<br><code>eth_blocks.check.no_missing_block_numbers_24h</code></td><td class="n">1,336</td><td class="n">0</td></tr><tr><td>Blocks: schema<br><code>eth_blocks.schema</code></td><td class="n">1,337</td><td class="n">0</td></tr><tr><td>Community dataset not behind Google's<br><code>eth_blocks_google.check.community_dataset_lag_blocks</code></td><td class="n">1,336</td><td class="n">0</td></tr><tr><td>Google and community agree on block count<br><code>eth_blocks_google.check.datasets_agree_on_block_count</code></td><td class="n">1,336</td><td class="n">0</td></tr><tr><td>Every transaction a block claims is present<br><code>eth_transactions.check.transactions_match_block_counts</code></td><td class="n">1,336</td><td class="n">0</td></tr>
+  </table></div>
+  <p>The same-hour transactions check was added on 28 Nov, 14 hours after the others, which is why it has fewer runs.</p>
+</section>
+
+<section id="cost">
+  <h2>What it cost</h2>
+  <p>BigQuery charges by bytes read. Over the 14 days the checks read 308 GiB in 16,049 queries, about 22 GiB on a full day. At the on-demand list price of $6.25 per TiB that is about $1.88 for the whole test, and BigQuery's first 1 TiB each month is free, so a setup like this one fits inside the free tier.</p>
+  <p>Two things kept it that low. Each freshness and volume query only scans the last 6 hours (<code>scanHours: 6</code>) instead of the whole history; without that, a freshness check on the transactions table would read the full column every 15 minutes. And every query carries a hard byte limit, so a mistake cannot turn into a large bill.</p>
+  <div class="tbl-wrap"><table class="tbl">
+    <tr><th>Table read</th><th class="n">Queries</th><th class="n">GiB billed</th><th class="n">Largest single query</th></tr>
+    <tr><td>Community transactions</td><td class="n">4,022</td><td class="n">177.9</td><td class="n">116 MiB</td></tr><tr><td>Community blocks</td><td class="n">6,682</td><td class="n">78.3</td><td class="n">22 MiB</td></tr><tr><td>Google blocks</td><td class="n">4,008</td><td class="n">39.1</td><td class="n">10 MiB</td></tr><tr><td>Schema lookups (INFORMATION_SCHEMA)</td><td class="n">1,337</td><td class="n">13.1</td><td class="n">10 MiB</td></tr>
+  </table></div>
+  <p>One surprise: the schema check's lookups in <code>INFORMATION_SCHEMA</code> read almost nothing but are billed at BigQuery's 10 MB minimum per query, which added 13 GiB over 1,337 lookups. Checking schema hourly instead of every 15 minutes would cut that by three quarters.</p>
+  <div class="tbl-wrap"><table class="tbl">
+    <tr><th>Day (UTC)</th><th class="n">Queries</th><th class="n">GiB billed</th></tr>
+    <tr><td>27 Nov</td><td class="n">341</td><td class="n">3.9</td></tr><tr><td>28 Nov</td><td class="n">1,128</td><td class="n">19.4</td></tr><tr><td>29 Nov</td><td class="n">1,141</td><td class="n">21.6</td></tr><tr><td>30 Nov</td><td class="n">1,143</td><td class="n">21.5</td></tr><tr><td>01 Dec</td><td class="n">1,152</td><td class="n">22.0</td></tr><tr><td>02 Dec</td><td class="n">1,158</td><td class="n">23.3</td></tr><tr><td>03 Dec</td><td class="n">1,149</td><td class="n">22.2</td></tr><tr><td>04 Dec</td><td class="n">1,154</td><td class="n">22.8</td></tr><tr><td>05 Dec</td><td class="n">1,159</td><td class="n">22.9</td></tr><tr><td>06 Dec</td><td class="n">1,146</td><td class="n">22.6</td></tr><tr><td>07 Dec</td><td class="n">1,156</td><td class="n">22.7</td></tr><tr><td>08 Dec</td><td class="n">1,150</td><td class="n">22.9</td></tr><tr><td>09 Dec</td><td class="n">1,155</td><td class="n">23.0</td></tr><tr><td>10 Dec</td><td class="n">1,153</td><td class="n">22.8</td></tr><tr><td>11 Dec</td><td class="n">764</td><td class="n">14.8</td></tr>
+  </table></div>
+  <p>The first and last days are partial: the test ran from 27 Nov 16:00 to 11 Dec 16:00 UTC.</p>
+</section>
+
+<section id="incidents">
+  <h2>Every incident</h2>
+  <p>All 42 incidents, times in UTC. "Failing runs" is how many consecutive checks failed before the data was back within limits. Every one closed itself.</p>
+  <div class="tbl-wrap"><table class="tbl tbl-inc">
+    <tr><th class="n">#</th><th>Opened</th><th>Lasted</th><th>Check</th><th>Severity</th><th class="n">Failing runs</th></tr>
+    <tr><td class="n">305</td><td>27 Nov 16:30</td><td>30 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">2</td></tr><tr><td class="n">307</td><td>27 Nov 17:15</td><td>15 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">354</td><td>29 Nov 03:19</td><td>15 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">356</td><td>29 Nov 04:04</td><td>15 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">359</td><td>29 Nov 05:50</td><td>15 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">361</td><td>29 Nov 06:50</td><td>30 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">2</td></tr><tr><td class="n">368</td><td>29 Nov 09:51</td><td>2 h 01 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">8</td></tr><tr><td class="n">382</td><td>29 Nov 16:07</td><td>15 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">386</td><td>29 Nov 20:20</td><td>15 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">412</td><td>30 Nov 16:13</td><td>1 h 00 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">4</td></tr><tr><td class="n">413</td><td>30 Nov 16:14</td><td>15 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">427</td><td>1 Dec 03:04</td><td>15 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">445</td><td>1 Dec 16:38</td><td>15 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">459</td><td>2 Dec 01:57</td><td>1 h 01 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">4</td></tr><tr><td class="n">460</td><td>2 Dec 01:59</td><td>1 h 00 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">4</td></tr><tr><td class="n">463</td><td>2 Dec 04:00</td><td>45 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">3</td></tr><tr><td class="n">489</td><td>2 Dec 15:32</td><td>2 h 01 min</td><td>Blocks: hourly volume</td><td>warning</td><td class="n">8</td></tr><tr><td class="n">490</td><td>2 Dec 15:35</td><td>2 h 31 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">10</td></tr><tr><td class="n">491</td><td>2 Dec 15:48</td><td>1 h 46 min</td><td>Transactions: freshness</td><td>critical</td><td class="n">7</td></tr><tr><td class="n">492</td><td>2 Dec 15:48</td><td>2 h 01 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">8</td></tr><tr><td class="n">493</td><td>2 Dec 15:50</td><td>1 h 46 min</td><td>Blocks: freshness</td><td>critical</td><td class="n">7</td></tr><tr><td class="n">494</td><td>2 Dec 16:04</td><td>1 h 31 min</td><td>Google blocks: freshness</td><td>critical</td><td class="n">6</td></tr><tr><td class="n">530</td><td>3 Dec 16:29</td><td>15 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">532</td><td>3 Dec 16:43</td><td>45 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">3</td></tr><tr><td class="n">545</td><td>4 Dec 03:47</td><td>1 h 00 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">4</td></tr><tr><td class="n">562</td><td>4 Dec 16:34</td><td>45 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">3</td></tr><tr><td class="n">603</td><td>5 Dec 16:56</td><td>15 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">606</td><td>5 Dec 20:12</td><td>1 h 01 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">4</td></tr><tr><td class="n">607</td><td>5 Dec 20:26</td><td>30 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">2</td></tr><tr><td class="n">631</td><td>6 Dec 17:03</td><td>15 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">635</td><td>6 Dec 20:19</td><td>45 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">3</td></tr><tr><td class="n">637</td><td>6 Dec 20:34</td><td>30 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">2</td></tr><tr><td class="n">669</td><td>7 Dec 16:09</td><td>30 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">2</td></tr><tr><td class="n">670</td><td>7 Dec 16:10</td><td>15 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">672</td><td>7 Dec 16:55</td><td>15 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">689</td><td>8 Dec 01:28</td><td>1 h 00 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">4</td></tr><tr><td class="n">713</td><td>8 Dec 16:32</td><td>45 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">3</td></tr><tr><td class="n">735</td><td>9 Dec 01:20</td><td>1 h 00 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">4</td></tr><tr><td class="n">758</td><td>9 Dec 16:39</td><td>30 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">2</td></tr><tr><td class="n">772</td><td>10 Dec 01:42</td><td>1 h 00 min</td><td>Transactions: volume vs same hour</td><td>warning</td><td class="n">4</td></tr><tr><td class="n">774</td><td>10 Dec 02:11</td><td>15 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">1</td></tr><tr><td class="n">793</td><td>10 Dec 16:31</td><td>1 h 01 min</td><td>Transactions: volume vs last 24 h</td><td>warning</td><td class="n">4</td></tr>
+  </table></div>
+</section>
+
+<section id="contracts">
+  <h2>The exact contracts</h2>
+  <p>These are the four contracts as they were stored in Nullwake during the test. The owners are placeholders: the public datasets have no team to page.</p>
+<pre class="code-block"><code>apiVersion: nullwake/v1
+kind: DataContract
+metadata:
+  name: eth_blocks
+  owner: blockchain-etl@public-dataset.example
+  description: &gt;
+    Ethereum blocks in the community dataset bigquery-public-data.crypto_ethereum (Blockchain ETL).
+    A new block every 12 seconds, so about 300 an hour. Checks: new blocks keep arriving, the hourly
+    count is normal, and no block number is missing or loaded twice.
+spec:
+  connection: ethereum-public
+  dataset: bigquery-public-data.crypto_ethereum.blocks
+  schedule: {intervalMinutes: 15}
+  schema:
+    allowAdditionalColumns: true
+    columns:
+      - {name: timestamp, type: timestamp}
+      - {name: number, type: int64}
+      - {name: hash, type: string}
+      - {name: miner, type: string}
+      - {name: transaction_count, type: int64}
+      - {name: gas_used, type: int64}
+  freshness: {column: timestamp, maxAgeMinutes: 30, scanHours: 6, severity: critical}
+  volume: {column: timestamp, windowHours: 1, lookbackWindows: 24, tolerancePct: 15, minRows: 200}
+  checks:
+    - name: no_missing_block_numbers_24h
+      description: Block numbers are consecutive, so any gap in the last day is a block the load skipped.
+      sql: &gt;
+        select coalesce(max(number) - min(number) + 1 - count(distinct number), 0)
+        from `bigquery-public-data.crypto_ethereum.blocks`
+        where timestamp &gt;= timestamp_sub(current_timestamp(), interval 24 hour)
+      maxValue: 0
+    - name: no_duplicate_blocks_24h
+      sql: &gt;
+        select count(*) - count(distinct number)
+        from `bigquery-public-data.crypto_ethereum.blocks`
+        where timestamp &gt;= timestamp_sub(current_timestamp(), interval 24 hour)
+      maxValue: 0
+---
+apiVersion: nullwake/v1
+kind: DataContract
+metadata:
+  name: eth_blocks_google
+  owner: google-blockchain-analytics@public-dataset.example
+  description: &gt;
+    Google&#x27;s managed Ethereum dataset (goog_blockchain_ethereum_mainnet_us). It publishes finalized blocks,
+    so it runs a little behind the community dataset. Checks: fresh, and the two datasets agree.
+spec:
+  connection: ethereum-public
+  dataset: bigquery-public-data.goog_blockchain_ethereum_mainnet_us.blocks
+  schedule: {intervalMinutes: 15}
+  freshness: {column: block_timestamp, maxAgeMinutes: 45, scanHours: 6, severity: critical}
+  checks:
+    - name: datasets_agree_on_block_count
+      description: &gt;
+        Blocks in the 24 hours ending an hour ago, Google&#x27;s dataset against the community one. Both record
+        the same chain, so the counts should match exactly.
+      sql: &gt;
+        select abs(
+          (select count(distinct block_number) from `bigquery-public-data.goog_blockchain_ethereum_mainnet_us.blocks`
+           where block_timestamp &gt;= timestamp_sub(timestamp_trunc(current_timestamp(), hour), interval 25 hour)
+             and block_timestamp &lt; timestamp_sub(timestamp_trunc(current_timestamp(), hour), interval 1 hour))
+          - (select count(distinct number) from `bigquery-public-data.crypto_ethereum.blocks`
+             where timestamp &gt;= timestamp_sub(timestamp_trunc(current_timestamp(), hour), interval 25 hour)
+               and timestamp &lt; timestamp_sub(timestamp_trunc(current_timestamp(), hour), interval 1 hour)))
+      maxValue: 0
+    - name: community_dataset_lag_blocks
+      description: How many blocks the community dataset is behind Google&#x27;s (negative means ahead). Alerts past 150 (~30 min).
+      sql: &gt;
+        select (select max(block_number) from `bigquery-public-data.goog_blockchain_ethereum_mainnet_us.blocks`
+                where block_timestamp &gt;= timestamp_sub(current_timestamp(), interval 6 hour))
+             - (select max(number) from `bigquery-public-data.crypto_ethereum.blocks`
+                where timestamp &gt;= timestamp_sub(current_timestamp(), interval 6 hour))
+      maxValue: 150
+---
+apiVersion: nullwake/v1
+kind: DataContract
+metadata:
+  name: eth_transactions
+  owner: blockchain-etl@public-dataset.example
+  description: &gt;
+    Ethereum transactions in bigquery-public-data.crypto_ethereum, about 2 million a day. Checks: fresh,
+    normal hourly volume, and every transaction a block says it holds is actually in the table.
+spec:
+  connection: ethereum-public
+  dataset: bigquery-public-data.crypto_ethereum.transactions
+  schedule: {intervalMinutes: 15}
+  freshness: {column: block_timestamp, maxAgeMinutes: 30, scanHours: 6, severity: critical}
+  volume: {column: block_timestamp, windowHours: 1, lookbackWindows: 24, tolerancePct: 40, minRows: 20000}
+  checks:
+    - name: transactions_match_block_counts
+      description: &gt;
+        Sum of blocks.transaction_count against rows in transactions, for the 24 hours ending an hour ago
+        (the last hour is still loading). Any difference is transactions missing or loaded twice.
+      sql: &gt;
+        select abs(
+          (select coalesce(sum(transaction_count), 0) from `bigquery-public-data.crypto_ethereum.blocks`
+           where timestamp &gt;= timestamp_sub(timestamp_trunc(current_timestamp(), hour), interval 25 hour)
+             and timestamp &lt; timestamp_sub(timestamp_trunc(current_timestamp(), hour), interval 1 hour))
+          - (select count(*) from `bigquery-public-data.crypto_ethereum.transactions`
+             where block_timestamp &gt;= timestamp_sub(timestamp_trunc(current_timestamp(), hour), interval 25 hour)
+               and block_timestamp &lt; timestamp_sub(timestamp_trunc(current_timestamp(), hour), interval 1 hour)))
+      maxValue: 0
+---
+apiVersion: nullwake/v1
+kind: DataContract
+metadata:
+  name: eth_transactions_same_hour
+  owner: blockchain-etl@public-dataset.example
+  description: &gt;
+    The same transactions table, with volume compared against the same hour on each of the previous 7 days
+    instead of the previous 24 hours. Ethereum traffic has a daily rhythm, so this check keeps a tighter
+    expected range at quiet hours. Runs next to eth_transactions.volume so the two methods can be compared.
+spec:
+  connection: ethereum-public
+  dataset: bigquery-public-data.crypto_ethereum.transactions
+  schedule: {intervalMinutes: 15}
+  volume: {column: block_timestamp, windowHours: 1, compareTo: sameTimeOfDay, lookbackWindows: 7, tolerancePct: 25, minRows: 20000}
+</code></pre>
+</section>
+
+<section id="reproduce">
+  <h2>Run it yourself</h2>
+  <p>The datasets are public, so anyone with a Google Cloud project can repeat this:</p>
+  <ul>
+    <li>Create a service account in your own project with the BigQuery Job User role. Public datasets need no extra access to read.</li>
+    <li>Add a BigQuery connection named <code>ethereum-public</code> that points at your project, like the one in <a href="https://github.com/akhilp-prog/nullwake/blob/main/examples/bigquery-live-test-contracts.yaml">examples/bigquery-live-test-contracts.yaml</a>, with a <code>maximumBytesBilled</code> cap.</li>
+    <li>Save the contracts above to a file and run <code>nullwake check contracts.yaml</code> for a one-off pass, or <code>nullwake apply</code> them to a running Nullwake to check every 15 minutes.</li>
+  </ul>
+  <p>The same contracts are still running in the <a href="https://app.nullwake.si/demo">live demo</a>, one click and no sign-up. Code and docs: <a href="https://github.com/akhilp-prog/nullwake">github.com/akhilp-prog/nullwake</a>.</p>
+</section>
+</article>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <p class="foot-brand"><span class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="9" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="16" cy="16" r="3.4" fill="currentColor"/></svg>nullwake</span> Data contracts that run inside your network.</p>
+    <p class="foot-links"><a href="mailto:hello@nullwake.si">hello@nullwake.si</a> <a href="/security">Security</a> <a href="/learn">Learn</a> <a href="/privacy">Privacy</a> <a href="https://app.nullwake.si/demo">Live demo</a> <a href="https://github.com/akhilp-prog/nullwake">GitHub</a></p>
+    <p class="privacy">This site sets no cookies, runs no JavaScript and loads nothing from other domains. Visits are logged with shortened IP addresses and deleted after 30 days. <a href="/privacy">Privacy notice</a>.</p>
+  </div>
+</footer>
+</body>
+</html>
