@@ -151,7 +151,9 @@ def draft_contract(connection: str, dataset: str, columns: list[ColumnInfo], pri
         notes.append(f"no freshness check: {why}")
         out.append(f"  # freshness: none ({why})")
     else:
-        if h.max_age_minutes:
+        if h.max_age_minutes and h.source == "nullwake scan":
+            note = "  # learned from this table's own gaps; tighten it if you need to know sooner"
+        elif h.max_age_minutes:
             note = f"  # {_c(h.source)} freshness error_after; column: {_c(why)}" if "loaded_at" in why else \
                 f"  # {_c(h.source)} freshness; {_c(ts.name)} chosen as the {_c(why)}"
         else:

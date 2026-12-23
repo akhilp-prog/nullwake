@@ -9,6 +9,26 @@ data is healthy again.
 
 ![Overview](docs/screenshots/overview.png)
 
+## Scan your warehouse first
+
+Find out what is already wrong before you set anything up. One command, read-only, no server:
+
+```bash
+pip install git+https://github.com/akhilp-prog/nullwake      # Python 3.12 or later
+export DATABASE_URL="host=... dbname=... user=readonly password=... sslmode=verify-full"
+nullwake scan --dsn-env DATABASE_URL --schema analytics --contracts contracts
+```
+
+It compares each table with its own last 28 days and writes `nullwake-report.html`: loads that stopped, missing or half
+empty days, columns that quietly filled with NULLs, duplicate keys, and timestamps that cannot be right, each with the
+SQL to check it yourself ([sample report](https://nullwake.si/scan-sample)). It reads counts and aggregates only, and
+sends nothing anywhere. For Snowflake or BigQuery, install `"nullwake[snowflake] @ git+https://github.com/akhilp-prog/nullwake"`
+(or `[bigquery]`) and pass a [connection file](examples/) instead of `--dsn-env`; BigQuery also needs `--schema`. On
+BigQuery every query is capped by `maximumBytesBilled`. `--contracts` drafts checks with limits learned from each table,
+ready for `nullwake check` or a running Nullwake.
+
+If timestamps are stored in local time without a zone, set `timezone: Asia/Kolkata` (any IANA name) on the connection.
+
 ## Why
 
 Most data incidents are discovered by the person reading the dashboard. A loader stalls overnight, an upstream
@@ -224,7 +244,7 @@ checks, throttling, and the CLI's CI exit codes.
 
 ## Status
 
-Version 0.10.1, running in production at [app.nullwake.si](https://app.nullwake.si/) (product site: [nullwake.si](https://nullwake.si)). Postgres is fully tested end to end. Snowflake is verified
+Version 0.11.0, running in production at [app.nullwake.si](https://app.nullwake.si/) (product site: [nullwake.si](https://nullwake.si)). Postgres is fully tested end to end. Snowflake is verified
 against a live Snowflake account (November 2026): all six check types pass on healthy data, and a planted duplicate
 order and negative amount are both caught, using a key-pair service user and a read-only role. Snowflake checks also
 run end to end in CI against the [fakesnow](https://github.com/tekumara/fakesnow) emulator. BigQuery is verified against a live project

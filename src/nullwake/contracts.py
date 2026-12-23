@@ -30,7 +30,7 @@ from typing import Any
 
 import yaml
 
-from .connectors import CONNECTION_TYPES, DIALECTS, ConnectorError, guard_select, ident
+from .connectors import CONNECTION_TYPES, DIALECTS, ConnectorError, guard_select, ident, zone
 
 API_VERSION = "nullwake/v1"
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
@@ -162,6 +162,13 @@ def parse_connection(doc: dict, where: str) -> ConnectionDef:
             raise ContractError(f"{where}.spec: set privateKeyFileEnv (recommended) or passwordEnv")
     if type_ == "bigquery":
         _req(spec, "project", f"{where}.spec")
+    if spec.get("timezone") is not None:
+        if type_ == "bigquery":
+            raise ContractError(f"{where}.spec.timezone: not supported for BigQuery, whose TIMESTAMP is always UTC")
+        try:
+            zone(spec["timezone"])
+        except ConnectorError as exc:
+            raise ContractError(f"{where}.spec.timezone: {exc}") from None
     return ConnectionDef(name, type_, {k: v for k, v in spec.items() if k != "type"})
 
 

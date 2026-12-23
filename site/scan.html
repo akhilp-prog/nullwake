@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scan your warehouse for broken tables: one read-only command</title>
+<meta name="description" content="nullwake scan compares every table with its own history and reports stopped loads, missing days, null creep and duplicate keys. Free, read-only, runs on your machine. Postgres, Snowflake and BigQuery.">
+<link rel="canonical" href="https://nullwake.si/scan">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon-96.png" type="image/png" sizes="96x96">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<meta name="theme-color" content="#10162B">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Nullwake">
+<meta property="og:url" content="https://nullwake.si/scan">
+<meta property="og:title" content="Which of your tables are broken right now?">
+<meta property="og:description" content="nullwake scan compares every table with its own history and reports stopped loads, missing days, null creep and duplicate keys. Free, read-only, runs on your machine. Postgres, Snowflake and BigQuery.">
+<meta property="og:image" content="https://nullwake.si/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="hero hero-page">
+  <nav class="nav wrap" aria-label="Main">
+    <a class="logo" href="/" aria-label="Nullwake home"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="9" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="16" cy="16" r="3.4" fill="currentColor"/></svg>nullwake</a>
+    <ul>
+      <li><a href="/scan" aria-current="page">Scan</a></li>
+      <li><a href="/#how">How it works</a></li>
+      <li><a href="/security">Security</a></li>
+      <li><a href="/learn">Learn</a></li>
+      <li><a href="/#pricing">Pricing</a></li>
+      <li><a href="/#about">About</a></li>
+    </ul>
+    <a class="nav-demo" href="https://app.nullwake.si/demo">Live demo</a>
+  </nav>
+  <div class="wrap page-head">
+    <h1>Which of your tables are broken right now?</h1>
+    <p class="lede">One read-only command compares every table with its own last 28 days and writes a report you can act on. No server, no setup, no sign-up, and nothing leaves your machine.</p>
+  </div>
+</header>
+
+<main id="main" class="doc wrap">
+<nav class="toc" aria-label="On this page"><p>On this page</p><ol><li><a href="#run">Run it</a></li><li><a href="#finds">What it finds</a></li><li><a href="#safe">What it reads</a></li><li><a href="#limits">What it can miss</a></li><li><a href="#after">After the scan</a></li></ol></nav>
+<article class="doc-body">
+
+<section id="run">
+  <h2>Run it</h2>
+  <p>You need Python 3.12 or later and a read-only login. For Postgres:</p>
+<pre class="code-block"><code>pip install git+https://github.com/akhilp-prog/nullwake
+export DATABASE_URL="host=... dbname=... user=readonly password=... sslmode=verify-full"
+nullwake scan --dsn-env DATABASE_URL --schema analytics</code></pre>
+  <p>It writes <code>nullwake-report.html</code>. This is the top of one, from an invented online shop with problems planted in it. <a href="/scan-sample">Open the whole sample report</a>.</p>
+  <a class="shot" href="/scan-sample"><img src="/img/scan-sample.png" width="1100" height="760" alt="Sample report: 5 of 9 tables have a problem right now. fct_payments stopped loading 3 days ago; fct_refunds has 180 duplicate refund_id values; utm_source in fct_sessions went from 3% to 100% NULL."></a>
+  <p>For Snowflake or BigQuery, install the matching extra and point the scan at a small connection file (<a href="https://github.com/akhilp-prog/nullwake/tree/main/examples">examples</a>):</p>
+<pre class="code-block"><code>pip install "nullwake[snowflake] @ git+https://github.com/akhilp-prog/nullwake"
+nullwake scan connection.yaml --schema ANALYTICS</code></pre>
+</section>
+
+<section id="finds">
+  <h2>What it finds</h2>
+  <p>Nobody sets a threshold. Each table is judged by its own rhythm, so a nightly table is not late at noon and a quiet Sunday is not an incident.</p>
+  <ul>
+    <li><b>Loads that stopped.</b> Longer without new rows than the table has ever normally gone.</li>
+    <li><b>Holes that nobody noticed.</b> A day with no rows, or less than half of them, even though loading resumed since.</li>
+    <li><b>Null creep.</b> A column that used to be filled and now is not, with the day it started.</li>
+    <li><b>Double loads.</b> A day far bigger than any other, and IDs that appear twice.</li>
+    <li><b>Impossible timestamps.</b> Rows dated in the future, which make a dead table look fresh, and local time stored as if it were UTC.</li>
+    <li><b>Dead weight.</b> Columns that are never filled and tables nobody writes to any more.</li>
+  </ul>
+  <p>Every finding comes with the SQL to check it yourself.</p>
+</section>
+
+<section id="safe">
+  <h2>What it reads</h2>
+  <ul>
+    <li>Counts and aggregates only. No row of your data is written to the report.</li>
+    <li>A handful of queries per table, each stopped after 60 seconds. Where a table has a timestamp, they read only the days scanned; a table with none, or with no recent rows, gets one count over the whole table. Postgres sessions are read-only transactions. On Snowflake and BigQuery, use a read-only role; on BigQuery every query also has a byte limit.</li>
+    <li>Nothing is sent anywhere. The report is one file with no scripts. It does name your tables and columns.</li>
+  </ul>
+  <p>In our test, a 10-million-row Postgres table took 13 seconds. To be careful with a busy production database, scan a replica.</p>
+</section>
+
+<section id="limits">
+  <h2>What it can miss</h2>
+  <p>A scan looks at arrival times, counts, NULLs and keys. It does not know your business rules, so a wrong amount in a row that arrived on time will pass. Tables with no timestamp column only get a row count, and a table needs about ten days of history before its volume is judged. A public holiday can look like a short day.</p>
+  <p>Its rules were tested on planted faults and on 60 randomly generated healthy tables, with no false alarms on the healthy ones. Real warehouses are stranger than test data: if it gets one of your tables wrong, <a href="mailto:hello@nullwake.si?subject=Scan%20got%20it%20wrong">tell me</a> and I will fix it.</p>
+</section>
+
+<section id="after">
+  <h2>After the scan</h2>
+  <p>Add <code>--contracts contracts</code> and the scan also drafts a check for every table, with limits learned from its history. Run them from CI with <code>nullwake check</code>, or let Nullwake run them on a schedule and tell the team that owns the table.</p>
+  <p class="ctas"><a class="btn btn-primary" href="mailto:hello@nullwake.si?subject=Warehouse%20health%20check">Go through your report with me</a> <a class="btn btn-ghost-light" href="/#pricing">See pricing</a></p>
+</section>
+</article>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <p class="foot-brand"><span class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="9" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="16" cy="16" r="3.4" fill="currentColor"/></svg>nullwake</span> Data contracts that run inside your network.</p>
+    <p class="foot-links"><a href="mailto:hello@nullwake.si">hello@nullwake.si</a> <a href="/security">Security</a> <a href="/learn">Learn</a> <a href="/privacy">Privacy</a> <a href="https://app.nullwake.si/demo">Live demo</a> <a href="https://github.com/akhilp-prog/nullwake">GitHub</a></p>
+    <p class="privacy">This site sets no cookies, runs no JavaScript and loads nothing from other domains. Visits are logged with shortened IP addresses and deleted after 30 days. <a href="/privacy">Privacy notice</a>.</p>
+  </div>
+</footer>
+</body>
+</html>

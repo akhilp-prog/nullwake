@@ -81,6 +81,18 @@ class ColumnInfo:
     nullable: bool
 
 
+def zone(value: str) -> str:
+    """An IANA time zone name. It is placed in a SET statement, so nothing but a known zone may pass."""
+    from zoneinfo import ZoneInfo
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_+/-]{1,64}", value):
+        try:
+            ZoneInfo(value)
+            return value
+        except Exception:
+            pass
+    raise ConnectorError(f"unknown time zone {value!r}: use an IANA name such as Asia/Kolkata")
+
+
 def ident(value: str) -> str:
     if not isinstance(value, str) or not IDENT.match(value):
         raise ConnectorError(f"invalid identifier {value!r}: use letters, digits, _ or $")
@@ -283,6 +295,7 @@ class Connector:
 
     def __init__(self, name: str, spec: dict, timeout_seconds: int):
         self.name, self.spec, self.timeout = name, spec, int(timeout_seconds)
+        self.timezone = zone(spec.get("timezone") or "UTC")  # how timestamps stored without a zone are read
 
     def row(self, sql: str) -> tuple:
         raise NotImplementedError
@@ -293,6 +306,10 @@ class Connector:
     def tables(self, schema: str) -> list[str]:
         """Tables and views in one schema (Postgres schema, Snowflake schema or database.schema, BigQuery dataset)."""
         raise NotImplementedError
+
+    def schemas(self) -> list[str]:
+        """Schemas this role can read, for a scan that was not told where to look."""
+        raise ConnectorError("give at least one schema to look in")
 
     def primary_key(self, dataset: str) -> list[str]:
         """Declared primary-key columns, or [] if none is declared or the warehouse cannot tell us."""
@@ -341,7 +358,7 @@ class PostgresConnector(Connector):
             with self.conn.transaction():
                 with self.conn.cursor() as cur:
                     cur.execute(f"SET LOCAL statement_timeout = {self.timeout * 1000}")
-                    cur.execute("SET LOCAL TIME ZONE 'UTC'")
+                    cur.execute(f"SET LOCAL TIME ZONE '{self.timezone}'")
                     if not max_rows:
                         cur.execute(sql, params)
                         return cur.fetchall()
@@ -373,6 +390,11 @@ class PostgresConnector(Connector):
             "WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position",
             (schema, table))
         return [ColumnInfo(r[0], self.dialect.normalize_type(r[1]), bool(r[2])) for r in rows]
+
+    def schemas(self) -> list[str]:
+        rows = self._run("SELECT DISTINCT table_schema FROM information_schema.tables WHERE table_schema NOT IN "
+                         "('information_schema', 'pg_catalog') ORDER BY table_schema")
+        return [r[0] for r in rows if IDENT.fullmatch(r[0])]
 
     def tables(self, schema: str) -> list[str]:
         rows = self._run("SELECT table_name FROM information_schema.tables WHERE table_schema = %s "
@@ -409,7 +431,7 @@ class SnowflakeConnector(Connector):
         params.update(
             application="nullwake", login_timeout=30, network_timeout=self.timeout + 30,
             session_parameters={"STATEMENT_TIMEOUT_IN_SECONDS": self.timeout, "QUERY_TAG": "nullwake",
-                                "TIMEZONE": "UTC"})
+                                "TIMEZONE": self.timezone})
         if spec.get("privateKeyFileEnv"):
             params["private_key_file"] = _env(spec, "privateKeyFileEnv")
             passphrase = _env(spec, "privateKeyPassphraseEnv", required=False)
@@ -449,6 +471,12 @@ class SnowflakeConnector(Connector):
                          (ident(schema), ident(table)))
         return [ColumnInfo(r[0].lower(), self.dialect.normalize_type(r[1]), bool(r[2])) for r in rows]
 
+    def schemas(self) -> list[str]:
+        prefix = f"{ident(self.spec['database'])}." if self.spec.get("database") else ""
+        rows = self._run(f"SELECT DISTINCT table_schema FROM {prefix}information_schema.tables "
+                         "WHERE table_schema <> 'INFORMATION_SCHEMA' ORDER BY table_schema")
+        return [r[0] for r in rows if IDENT.fullmatch(r[0])]
+
     def tables(self, schema: str) -> list[str]:
         parts = split_dataset(schema, 2)
         db = parts[0] if len(parts) == 2 else self.spec.get("database", "")
@@ -479,8 +507,11 @@ class BigQueryConnector(Connector):  # pragma: no cover - requires a GCP project
             raise ConnectorError("install nullwake[bigquery] to use BigQuery connections") from None
         self.bq = bigquery
         creds = _env(spec, "credentialsFileEnv", required=False)
-        self.client = (bigquery.Client.from_service_account_json(creds, project=spec.get("project"))
-                       if creds else bigquery.Client(project=spec.get("project")))
+        try:
+            self.client = (bigquery.Client.from_service_account_json(creds, project=spec.get("project"))
+                           if creds else bigquery.Client(project=spec.get("project")))
+        except Exception as exc:  # no credentials on this machine, unreadable key file
+            raise ConnectorError(f"cannot connect to {name}: {exc.__class__.__name__}") from None
 
     def row(self, sql: str) -> tuple:
         config = self.bq.QueryJobConfig(labels={"tool": "nullwake"},
@@ -509,12 +540,8 @@ class BigQueryConnector(Connector):  # pragma: no cover - requires a GCP project
             if len(parts) != 2:
                 raise ConnectorError(f"BigQuery dataset must be dataset.table or project.dataset.table, got {dataset!r}")
             project, (ds, table) = bq_project(self.spec.get("project", "")), parts
-        sql = (f"SELECT column_name, data_type, is_nullable = 'YES' FROM `{project}.{ds}.INFORMATION_SCHEMA.COLUMNS` "
-               f"WHERE table_name = @t ORDER BY ordinal_position")
-        config = self.bq.QueryJobConfig(
-            query_parameters=[self.bq.ScalarQueryParameter("t", "STRING", table)], labels={"tool": "nullwake"},
-            maximum_bytes_billed=int(self.spec.get("maximumBytesBilled", 10 * 1024**3)))
-        rows = self.client.query(sql, job_config=config).result(timeout=self.timeout)
+        rows = self._rows(f"SELECT column_name, data_type, is_nullable = 'YES' FROM `{project}.{ds}.INFORMATION_SCHEMA."
+                          "COLUMNS` WHERE table_name = @t ORDER BY ordinal_position", t=table)
         return [ColumnInfo(r[0], self.dialect.normalize_type(r[1]), bool(r[2])) for r in rows]
 
     def _rows(self, sql: str, **params: str) -> list[tuple]:

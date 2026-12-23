@@ -64,7 +64,7 @@
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "Linux (Docker)",
   "license": "https://www.apache.org/licenses/LICENSE-2.0",
-  "softwareVersion": "0.10.1",
+  "softwareVersion": "0.11.0",
   "offers": {
    "@type": "Offer",
    "price": "0",
@@ -90,7 +90,7 @@
     "name": "Is Nullwake free and open source?",
     "acceptedAnswer": {
      "@type": "Answer",
-     "text": "Yes. The software is open source under the Apache 2.0 licence and the code is on GitHub. Companies that want setup help, support and priority fixes can take a yearly subscription after a free 30-day pilot."
+     "text": "Yes. The software is open source under the Apache 2.0 licence and the code is on GitHub. Companies that want setup help, support and priority fixes can subscribe for a <a href="#pricing">flat monthly price</a> after a free 30-day pilot."
     }
    },
    {
@@ -145,10 +145,11 @@
   <nav class="nav wrap" aria-label="Main">
     <a class="logo" href="/" aria-label="Nullwake home"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="9" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="16" cy="16" r="3.4" fill="currentColor"/></svg>nullwake</a>
     <ul>
+      <li><a href="/scan">Scan</a></li>
       <li><a href="#how">How it works</a></li>
       <li><a href="#dbt">dbt</a></li>
       <li><a href="#security">Security</a></li>
-      <li><a href="#pilot">Pilot</a></li>
+      <li><a href="#pricing">Pricing</a></li>
       <li><a href="/learn">Learn</a></li>
       <li><a href="#faq">FAQ</a></li>
       <li><a href="#about">About</a></li>
@@ -161,10 +162,10 @@
     <p class="lede">Nullwake watches the tables your dashboards, reports and models depend on. When one goes stale, shrinks, changes shape or breaks a business rule, the team that owns it hears first, before anyone reads a wrong number. It runs inside your network, its built-in checks read back counts rather than rows, and it is open source.</p>
     <div class="hero-act">
       <p class="ctas">
-        <a class="btn btn-primary" href="mailto:hello@nullwake.si?subject=Nullwake%20pilot">Request a free pilot</a>
+        <a class="btn btn-primary" href="/scan">Scan your warehouse, free</a>
         <a class="btn btn-ghost" href="https://app.nullwake.si/demo">Open the live demo (no sign-up)</a>
       </p>
-      <p class="works">On dbt? <a href="#dbt">Try it on one model of your project</a>, on your own machine.</p>
+      <p class="works">One read-only command shows which tables are already broken. <a href="/scan-sample">See a sample report</a>.</p>
       <p class="works">Works with Postgres, Snowflake and BigQuery. Open source under Apache 2.0.</p>
     </div>
   </div>
@@ -607,6 +608,50 @@
   <p class="ctas"><a class="btn btn-primary" href="https://github.com/akhilp-prog/nullwake#try-it-on-your-dbt-project">See the install steps</a> <a class="btn btn-ghost-light" href="mailto:hello@nullwake.si?subject=dbt%20manifest">Email a manifest instead</a></p>
 </section>
 
+<section class="sec wrap" id="pricing" aria-labelledby="pricing-h">
+  <div class="sec-head">
+    <h2 id="pricing-h">One flat price, however many tables you watch</h2>
+    <p>The software is free and open source. You pay for having it set up, looked after and fixed by the person who wrote it.</p>
+  </div>
+  <div class="plans">
+    <div class="plan">
+      <h3>Scan</h3>
+      <p class="price">Free</p>
+      <p>Find out what is wrong today. You run it yourself and nothing leaves your machine.</p>
+      <ul>
+        <li>Every table compared with its own history</li>
+        <li>A report you can forward, with the SQL behind each finding</li>
+        <li>Checks drafted for every table</li>
+      </ul>
+      <p><a class="btn btn-ghost-light" href="/scan">Run a scan</a></p>
+    </div>
+    <div class="plan">
+      <h3>Health check</h3>
+      <p class="price">$400 <span>once (₹35,000 in India)</span></p>
+      <p>One week, for a team that knows something is off and wants it found.</p>
+      <ul>
+        <li>We go through the scan together on a call</li>
+        <li>Checks for your 10 most important tables, tested against your warehouse</li>
+        <li>A written list of what to fix, in order</li>
+        <li>Counts towards the first year of the subscription</li>
+      </ul>
+      <p><a class="btn btn-ghost-light" href="mailto:hello@nullwake.si?subject=Warehouse%20health%20check">Book a health check</a></p>
+    </div>
+    <div class="plan plan-main">
+      <h3>Subscription</h3>
+      <p class="price">$199 <span>a month per deployment (₹16,000 in India)</span></p>
+      <p>Nullwake running in your own cloud, kept healthy for you. Starts with a free 30-day pilot.</p>
+      <ul>
+        <li>Unlimited tables, checks and users</li>
+        <li>Set up with you, and upgraded with you</li>
+        <li>A reply within one working day, and fixes for your problems first</li>
+        <li>A monthly review of what fired and what it missed</li>
+      </ul>
+      <p><a class="btn btn-primary" href="mailto:hello@nullwake.si?subject=Nullwake%20pilot">Start a free pilot</a></p>
+    </div>
+  </div>
+</section>
+
 <section class="pilot" id="pilot" aria-labelledby="pilot-h">
   <div class="wrap pilot-in">
     <div class="pilot-main">
@@ -618,7 +663,7 @@
         <li>Alerts routed to your Slack channel or incident tool</li>
         <li>A short weekly review of what fired and what it missed</li>
       </ul>
-      <p class="after">After the pilot, a yearly subscription per deployment covers setup help, support and priority fixes. You get a quote before the pilot ends, with no obligation to continue. The software itself stays open source under Apache 2.0.</p>
+      <p class="after">After the pilot you can continue at the <a href="#pricing">published price</a>, or stop with no obligation. The software itself stays open source under Apache 2.0.</p>
       <p class="ctas"><a class="btn btn-primary" href="mailto:hello@nullwake.si?subject=Nullwake%20pilot">Email hello@nullwake.si</a> <a class="btn btn-ghost pilot-guide" href="https://github.com/akhilp-prog/nullwake/blob/main/docs/pilot.md">Read the pilot guide</a></p>
     </div>
     <div class="pilot-need">
@@ -658,7 +703,7 @@
   <div class="status">
     <h3>Where it stands, November 2026</h3>
     <dl>
-      <div><dt>Version</dt><dd>0.10.1, running in production at app.nullwake.si</dd></div>
+      <div><dt>Version</dt><dd>0.11.0, running in production at app.nullwake.si</dd></div>
       <div><dt>Postgres</dt><dd>Tested end to end against real databases</dd></div>
       <div><dt>Snowflake</dt><dd>Verified against a live account: all six check types pass on healthy data and planted defects are caught</dd></div>
       <div><dt>BigQuery</dt><dd>Verified against a live project with a read-only service account: all six check types pass and planted defects are caught</dd></div>

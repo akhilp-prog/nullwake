@@ -336,3 +336,17 @@ main > .sec:first-child{border-top:0}
 .tbl-checks td:first-child{white-space:normal}
 .tbl-checks code{font-size:.78em;overflow-wrap:anywhere}
 @media (max-width:600px){.chart .ylab,.chart .xlab,.chart .limlab{font-size:15px}}
+
+/* Pricing and the scan page */
+#pricing{display:block}
+#pricing .sec-head{max-width:44rem;margin-bottom:2rem}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1.25rem;align-items:stretch}
+.plan{display:flex;flex-direction:column;gap:.9rem;background:var(--white);border:1px solid var(--rule);border-radius:.6rem;padding:1.6rem 1.5rem}
+.plan-main{border:2px solid var(--indigo)}
+.plan h3{font-size:1.15rem}
+.plan .price{font-size:2rem;font-weight:740;letter-spacing:-.02em;line-height:1.15}
+.plan .price span{display:block;font-size:.95rem;font-weight:400;letter-spacing:0;color:var(--muted);margin-top:.2rem}
+.plan ul{margin:0;padding-left:1.1rem;display:grid;gap:.45rem;color:#2C3550}
+.plan>p:last-child{margin-top:auto;padding-top:.5rem}
+.shot{display:block;border:1px solid var(--rule);border-radius:.6rem;overflow:hidden;margin:0 0 1.25rem}
+.shot img{width:100%;height:auto}

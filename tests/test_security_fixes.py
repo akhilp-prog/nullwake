@@ -92,7 +92,8 @@ def test_dbt_values_with_backslashes_are_not_drafted_for_snowflake_or_bigquery()
 def test_own_database_is_refused_whatever_the_search_path(monkeypatch):
     from sqlalchemy.engine import make_url
     u = make_url(TEST_DB)
-    dsn = psycopg.conninfo.make_conninfo(dbname=u.database, user=u.username, host=u.query.get("host"),
+    dsn = psycopg.conninfo.make_conninfo(dbname=u.database, user=u.username, password=u.password, port=u.port,
+                                         host=u.host or u.query.get("host"),
                                          options="-csearch_path=pg_catalog")
     monkeypatch.setenv("NW_OWN_DSN", dsn)
     with pytest.raises(ConnectorError, match="own database"):

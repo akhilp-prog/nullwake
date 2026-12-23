@@ -19,8 +19,8 @@ send it over.
 5. **Support.** A setup call, a 30-minute weekly review, and email support on working days (India time, with overlap
    for European and US mornings).
 6. **No obligation.** Either side can stop at any time. Before day 30 the vendor sends a written summary and, if the
-   customer wants to continue, a quote for a yearly subscription (setup help, support and priority fixes). There is no
-   commitment to buy.
+   customer wants to continue, an invoice for the subscription at the price published on
+   [nullwake.si](https://nullwake.si/#pricing) (setup help, support and priority fixes). There is no commitment to buy.
 7. **Feedback.** The customer agrees to share honest feedback in the weekly reviews. Nothing about the customer is
    published (no logo, name or quote) without written permission.
 8. **As is.** Nullwake is early software provided as is, without warranty. It reads only; it cannot change customer

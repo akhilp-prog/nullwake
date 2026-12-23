@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.11.0 (2026-12-23)
+
+`nullwake scan`: what is already wrong in this warehouse, in one read-only pass.
+
+- `nullwake scan --dsn-env DATABASE_URL` (Postgres) or `nullwake scan connection.yaml` (Postgres, Snowflake,
+  BigQuery). No server, no contracts, no configuration. Each table is compared with its own last 28 days: loads that
+  stopped, days missing or half empty, days loaded twice, columns that filled with NULLs (and the day it started),
+  duplicate keys, future timestamps, columns that are never filled and tables nobody writes to any more.
+- Writes one HTML file with no scripts or external requests, and the SQL behind every finding. `--format json` and
+  `--fail-on-high` are for CI. It reads counts and aggregates only and sends nothing anywhere.
+- `--contracts DIR` also drafts a contract per table, with freshness limits learned from the table's own gaps.
+- Connections take `timezone: Asia/Kolkata` (Postgres, Snowflake) for timestamps stored in local time without a zone.
+  Before, such a table looked hours in the future and its freshness check failed. The scan recognises these tables.
+- BigQuery: connection problems and column lookups now give the same short, redacted errors as other queries.
+- CI: a test rebuilt its database address without the password and failed on GitHub.
+- `examples/scan-sample-data.sql`: an invented shop with planted problems to try the scan on.
+
 ## 0.10.1 (2026-12-01)
 
 - `nullwake mcp`: the API token is trimmed (a pasted token often ends in a space or newline), a token with spaces

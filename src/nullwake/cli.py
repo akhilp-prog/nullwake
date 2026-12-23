@@ -251,6 +251,97 @@ def cmd_init(args) -> int:
     return 0
 
 
+def cmd_scan(args) -> int:
+    """One read-only look at a warehouse, compared with its own history. Needs no server and no contracts."""
+    import yaml
+
+    from .connectors import ConnectorError, open_connector
+    from .contracts import ContractError, load_bundle, parse_connection
+    from .init import Hints, draft_contract
+    from .report import headline, render, steps
+    from .scan import run_scan
+    if bool(args.connection_file) == bool(args.dsn_env):
+        print("error: give a connection file, or --dsn-env NAME for Postgres (the name of an environment variable "
+              "that holds the connection string)", file=sys.stderr)
+        return 2
+    written_conn = None
+    try:
+        if args.dsn_env:
+            if "=" in args.dsn_env or ":" in args.dsn_env:  # never echo it: it is probably a password
+                print("error: --dsn-env takes the NAME of an environment variable, not the connection string itself",
+                      file=sys.stderr)
+                return 2
+            spec = {"type": "postgres", "dsnEnv": args.dsn_env}
+            if args.timezone:
+                spec["timezone"] = args.timezone
+            written_conn = {"apiVersion": "nullwake/v1", "kind": "Connection", "metadata": {"name": "warehouse"}, "spec": spec}
+            conn_def = parse_connection(written_conn, "--dsn-env")
+        else:
+            conns = [c for c in load_bundle([args.connection_file]).connections
+                     if not args.connection or c.name == args.connection]
+            if len(conns) != 1:
+                print(f"error: expected exactly one Connection in {args.connection_file}; pick one with --connection NAME",
+                      file=sys.stderr)
+                return 2
+            conn_def = conns[0]
+            if args.timezone:
+                conn_def.spec["timezone"] = args.timezone
+        with open_connector(conn_def.name, conn_def.type, conn_def.spec, args.timeout) as conn:
+            datasets = list(args.table or [])
+            for schema in args.schema or ([] if datasets else conn.schemas()):
+                datasets += [f"{schema}.{t}" for t in conn.tables(schema)]
+            if not datasets:
+                print("error: no tables found that this role can read", file=sys.stderr)
+                return 1
+
+            def progress(i, total, t):
+                if args.format == "text":
+                    n = sum(f.severity != "low" for f in t.findings)
+                    state = "could not read" if t.error else f"{n} problem{'s' if n != 1 else ''}" if n else "ok"
+                    print(f"[{i}/{total}] {t.dataset}: {state}", file=sys.stderr)
+            report = run_scan(conn, datasets, args.days, args.max_tables, progress=progress)
+            conn_path = args.connection_file
+            if args.contracts:
+                out_dir = Path(args.contracts)
+                out_dir.mkdir(parents=True, exist_ok=True)
+                taken: set[str] = set()
+                for t in report.tables:
+                    if t.error or not t.days:  # unreadable, no arrival column, or not in use
+                        continue
+                    hints = Hints(source="nullwake scan", unique_key=[t.key] if t.key else [],
+                                  max_age_minutes=t.max_age_minutes)
+                    draft = draft_contract(conn_def.name, t.dataset, conn.columns(t.dataset),
+                                           conn.primary_key(t.dataset), args.owner, taken, hints=hints)
+                    path = out_dir / f"{draft.name}.yaml"
+                    if not path.exists() or args.force:
+                        path.write_text(draft.yaml)
+                if written_conn:
+                    local = next((t.timezone for t in report.tables if t.timezone), None)
+                    if local:  # only affects timestamps stored without a zone
+                        written_conn["spec"]["timezone"] = local
+                    conn_path = str(out_dir.parent / "nullwake-connection.yaml")
+                    if not Path(conn_path).exists() or args.force:
+                        Path(conn_path).write_text(yaml.safe_dump(written_conn, sort_keys=False))
+    except (ContractError, ConnectorError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if args.format == "json":
+        print(json.dumps(report.as_dict(), indent=2))
+    else:
+        print(f"\n{headline(report)}\n")
+        for f in report.findings:
+            print(f"{f.severity.upper():<6}  {f.table}: {f.title}")
+    if args.out:
+        Path(args.out).write_text(render(report, steps(args.contracts, conn_path)), encoding="utf-8")
+        if args.format == "text":
+            print(f"\nReport: {args.out}")
+    if args.contracts and args.format == "text":
+        print(f"Drafted checks: {args.contracts}/  (try them: nullwake check {conn_path} {args.contracts}/)")
+    if args.fail_on_high and any(f.severity == "high" for f in report.findings):
+        return 3
+    return 0 if report.scanned else 1
+
+
 def cmd_mcp(args) -> int:
     from .mcp import serve
     return serve()
@@ -305,6 +396,25 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--force", action="store_true", help="overwrite existing contract files")
     p.add_argument("--timeout", type=int, default=120)
     p.set_defaults(fn=cmd_init)
+    p = sub.add_parser("scan", help="find what is already wrong in a warehouse: one read-only pass, no server needed")
+    p.add_argument("connection_file", nargs="?", help="YAML file with the Connection to scan")
+    p.add_argument("--dsn-env", metavar="NAME", help="Postgres only: environment variable holding the connection string, "
+                   "instead of a connection file")
+    p.add_argument("--connection", help="connection name, if the file holds more than one")
+    p.add_argument("--schema", action="append", help="schema to scan (repeatable; default: every schema this role can "
+                   "read; required for BigQuery)")
+    p.add_argument("--table", action="append", help="scan only this table, e.g. analytics.orders (repeatable)")
+    p.add_argument("--days", type=int, default=28, choices=range(14, 61), metavar="14-60", help="history to compare with")
+    p.add_argument("--max-tables", type=int, default=200)
+    p.add_argument("--timezone", help="time zone of timestamps stored without one, e.g. Asia/Kolkata (default: UTC)")
+    p.add_argument("--out", default="nullwake-report.html", help="HTML report to write ('' for none)")
+    p.add_argument("--contracts", metavar="DIR", help="also draft a contract per table, with limits learned by the scan")
+    p.add_argument("--owner", default="data-team@example.com", help="owner written into drafted contracts")
+    p.add_argument("--force", action="store_true", help="overwrite existing contract files")
+    p.add_argument("--format", choices=("text", "json"), default="text")
+    p.add_argument("--fail-on-high", action="store_true", help="exit 3 if anything needs fixing first (for CI)")
+    p.add_argument("--timeout", type=int, default=60, help="seconds allowed per query")
+    p.set_defaults(fn=cmd_scan)
     p = sub.add_parser("mcp", help="MCP server (stdio) so AI agents can ask whether a table is safe to use; needs "
                        "NULLWAKE_URL and NULLWAKE_API_TOKEN (a viewer token)")
     p.set_defaults(fn=cmd_mcp)
