@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.1 (2026-12-23)
+
+- `nullwake scan`: local time stored without a zone was named by offset alone, so Indian time looked like Pakistan's when
+  the newest row was half an hour old. The database's own time zone, then this machine's, now settle it, and the report
+  says the zone is inferred.
+
 ## 0.11.0 (2026-12-23)
 
 `nullwake scan`: what is already wrong in this warehouse, in one read-only pass.

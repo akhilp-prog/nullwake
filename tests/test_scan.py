@@ -92,6 +92,26 @@ def test_local_time_is_recognised_and_read_correctly(wh, conn):
         assert scan(c, "ist").findings == []
 
 
+@pytest.mark.parametrize("age,server,expected", [
+    ("1 minute", None, "Asia/Kolkata"), ("33 minutes", None, "Asia/Kolkata"), ("50 minutes", None, "Asia/Kolkata"),
+    ("33 minutes", "Asia/Colombo", "Asia/Colombo"), ("1 minute", "America/New_York", "Asia/Kolkata")])
+def test_local_time_is_named_from_evidence_when_the_data_is_not_fresh(wh, conn, monkeypatch, age, server, expected):
+    """Half an hour of ordinary lag must not turn Indian time into Pakistan's."""
+    wh.execute("CREATE TABLE nwtest.lag AS SELECT n AS id, ((now() - interval '" + age + "' - n * interval '10 minutes') "
+               "AT TIME ZONE 'Asia/Kolkata')::timestamp AS created_at FROM generate_series(0, 4300) n")
+    monkeypatch.setattr(conn, "server_timezone", lambda: server)
+    t = scan(conn, "lag")
+    assert t.timezone == expected and "inferred" in t.findings[0].detail and kinds(t) == ["timezone"]
+
+
+def test_karachi_is_believed_when_the_database_says_so(wh, conn, monkeypatch):
+    wh.execute("CREATE TABLE nwtest.pk AS SELECT n AS id, ((now() - n * interval '10 minutes') AT TIME ZONE "
+               "'Asia/Karachi')::timestamp AS created_at FROM generate_series(1, 4300) n")
+    monkeypatch.setattr(conn, "server_timezone", lambda: "Asia/Karachi")
+    assert scan(conn, "pk").timezone == "Asia/Karachi"
+    assert PostgresConnector("wh", {"dsnEnv": "TEST_WAREHOUSE_DSN"}, 30).server_timezone()
+
+
 def test_connection_timezone_is_validated():
     doc = {"metadata": {"name": "w"}, "spec": {"type": "postgres", "dsnEnv": "X", "timezone": "Asia/Kolkata"}}
     assert parse_connection(doc, "f").spec["timezone"] == "Asia/Kolkata"

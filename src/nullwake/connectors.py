@@ -311,6 +311,10 @@ class Connector:
         """Schemas this role can read, for a scan that was not told where to look."""
         raise ConnectorError("give at least one schema to look in")
 
+    def server_timezone(self) -> str | None:
+        """The time zone the database itself runs in, if it can tell us."""
+        return None
+
     def primary_key(self, dataset: str) -> list[str]:
         """Declared primary-key columns, or [] if none is declared or the warehouse cannot tell us."""
         return []
@@ -390,6 +394,13 @@ class PostgresConnector(Connector):
             "WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position",
             (schema, table))
         return [ColumnInfo(r[0], self.dialect.normalize_type(r[1]), bool(r[2])) for r in rows]
+
+    def server_timezone(self) -> str | None:
+        rows = self._run("SELECT reset_val FROM pg_settings WHERE name = 'TimeZone'")
+        try:
+            return zone(rows[0][0]) if rows else None
+        except ConnectorError:
+            return None
 
     def schemas(self) -> list[str]:
         rows = self._run("SELECT DISTINCT table_schema FROM information_schema.tables WHERE table_schema NOT IN "

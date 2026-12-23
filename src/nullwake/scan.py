@@ -370,12 +370,30 @@ class TableScan:
                      f"SELECT {key}, COUNT(*) FROM {self.table} GROUP BY 1 HAVING COUNT(*) > 1 ORDER BY 2 DESC")
 
 
+def _offset(zone: str, now: float) -> float | None:
+    try:
+        return dt.datetime.fromtimestamp(now, ZoneInfo(zone)).utcoffset().total_seconds() / HOUR
+    except Exception:
+        return None
+
+
 def _local_zone(scan: TableScan) -> str | None:
-    """Plain timestamps that sit a whole country's UTC offset ahead of now were written in local time."""
+    """Plain timestamps that sit a whole country's UTC offset ahead of now were written in local time.
+
+    How far ahead the newest row is gives the offset minus the row's age, so with data half an hour old India looks like
+    Pakistan. Neighbouring offsets are therefore settled by evidence: the database's own time zone, then this machine's,
+    then the most common case (India), then the nearest offset."""
     if scan.ts is None or scan.ts.type not in NAIVE or scan.raw_age is None or scan.future < 5:
         return None
-    ahead = -scan.raw_age / HOUR
-    return next((zone for off, zone in LOCAL_OFFSETS.items() if off - 0.5 <= ahead <= off + 0.05), None)
+    ahead, now = -scan.raw_age / HOUR, scan.clock.now
+    fits = [off for off in sorted(LOCAL_OFFSETS) if off - 1 <= ahead <= off + 0.05]
+    if not fits:
+        return None
+    server = scan.conn.server_timezone()
+    if server and _offset(server, now) in fits:
+        return server
+    here = dt.datetime.fromtimestamp(now).astimezone().utcoffset().total_seconds() / HOUR
+    return LOCAL_OFFSETS[here if here in fits else 5.5 if 5.5 in fits else fits[0]]
 
 
 def scan_table(conn: Connector, dataset: str, days: int, now: float) -> tuple[TableReport, int]:
@@ -395,9 +413,10 @@ def scan_table(conn: Connector, dataset: str, days: int, now: float) -> tuple[Ta
                 conn.timezone = "UTC"
             out.timezone = zone
             out.findings.insert(0, Finding(
-                "medium", "timezone", dataset, f"{first.ts.name} is stored in local time ({zone}), without a time zone",
-                f"Read as UTC, its newest row is {span(-first.raw_age)} in the future. Any tool that assumes UTC will be "
-                f"wrong by that much. Nullwake reads it correctly with timezone: {zone} on the connection.",
+                "medium", "timezone", dataset, f"{first.ts.name} is stored in local time, without a time zone",
+                f"Read as UTC, its newest row is {-first.raw_age / HOUR:.1f} hours in the future, so any tool that assumes "
+                f"UTC will be wrong. It was read here as {zone}, which is inferred: if your servers use another zone, set "
+                "that one as timezone: on the connection.",
                 f"SELECT MAX({first.ts.name}), CURRENT_TIMESTAMP FROM {conn.dialect.table(dataset)}"))
     except ConnectorError as exc:
         out = scan.out

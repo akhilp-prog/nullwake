@@ -244,7 +244,7 @@ checks, throttling, and the CLI's CI exit codes.
 
 ## Status
 
-Version 0.11.0, running in production at [app.nullwake.si](https://app.nullwake.si/) (product site: [nullwake.si](https://nullwake.si)). Postgres is fully tested end to end. Snowflake is verified
+Version 0.11.1, running in production at [app.nullwake.si](https://app.nullwake.si/) (product site: [nullwake.si](https://nullwake.si)). Postgres is fully tested end to end. Snowflake is verified
 against a live Snowflake account (November 2026): all six check types pass on healthy data, and a planted duplicate
 order and negative amount are both caught, using a key-pair service user and a read-only role. Snowflake checks also
 run end to end in CI against the [fakesnow](https://github.com/tekumara/fakesnow) emulator. BigQuery is verified against a live project
